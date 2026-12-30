@@ -1,10 +1,11 @@
-"""检查打包好的程序：文件齐全、能启动、能运行任务。用假的命令行工具，不发出真实请求，也不显示窗口。
+"""检查打包好的程序：文件齐全、能启动、能运行任务、能扫描记录。用假的命令行工具，不发出真实请求，也不显示窗口。
 
 用法：uv run python packaging/check.py <程序目录或免安装 zip>
 """
 
 from __future__ import annotations
 
+import json
 import os
 import shutil
 import subprocess
@@ -15,7 +16,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
 
-from agent_talk_viewer import __version__, runner  # noqa: E402
+from agent_talk_viewer import __version__, runner, sessions  # noqa: E402
 
 UI = ROOT / "src" / "agent_talk_viewer" / "ui"
 FILES = ("AgentTalkViewer.exe", "LICENSE", "README.md", "README.zh-CN.md", "THIRD-PARTY-NOTICES.txt")
@@ -63,6 +64,22 @@ def check_job(command: list[str], tmp: Path) -> None:
         raise CheckFailed("任务收到的内容与发送的不一致")
 
 
+def check_scan(command: list[str], tmp: Path) -> None:
+    """scan 能从标准输入收到要读的记录，并从标准输出返回结果。"""
+    record = tmp / "记录.jsonl"
+    record.write_text(json.dumps({"type": "custom-title", "customTitle": "标题"}, ensure_ascii=False, separators=(",", ":")) + "\n", encoding="utf-8")
+    try:
+        done = subprocess.run([*command, "scan"], input=json.dumps([str(record), sessions._new_record()]).encode() + b"\n", cwd=tmp, timeout=120,
+                              check=False, stdout=subprocess.PIPE, creationflags=subprocess.CREATE_NO_WINDOW)
+        if done.returncode:
+            raise CheckFailed(f"scan 的退出码是 {done.returncode}")
+        title = json.loads(done.stdout)["title"]
+    except (OSError, subprocess.TimeoutExpired, ValueError, TypeError, KeyError) as exc:
+        raise CheckFailed(f"scan 没有返回结果：{exc}") from exc
+    if title != "标题":
+        raise CheckFailed(f"scan 读到的标题是 {title}")
+
+
 def check(app: Path) -> None:
     app = app.resolve()
     if lost := [name for name in FILES if not (app / name).is_file() or not (app / name).stat().st_size]:
@@ -71,6 +88,7 @@ def check(app: Path) -> None:
         command = [str(app / "AgentTalkViewer.exe")]
         check_start(command, Path(tmp))
         check_job(command, Path(tmp))
+        check_scan(command, Path(tmp))
     print(f"检查通过：{app}")
 
 

@@ -80,13 +80,14 @@ def test_package_check_passes_on_the_source(tmp_path):
     """用源码方式代替打包后的程序，确认检查脚本本身可用。"""
     check.check_start(COMMAND, tmp_path)
     check.check_job(COMMAND, tmp_path)
+    check.check_scan(COMMAND, tmp_path)
 
 
 def test_package_check_finds_problems(tmp_path, monkeypatch):
     with pytest.raises(check.CheckFailed, match="AgentTalkViewer.exe"):
         check.check(tmp_path)
     broken = [sys.executable, "-c", "import sys; sys.exit(3)"]
-    for step in (check.check_start, check.check_job):
+    for step in (check.check_start, check.check_job, check.check_scan):
         with pytest.raises(check.CheckFailed, match="3"):
             step(broken, tmp_path)
     extra = tmp_path / "ui"

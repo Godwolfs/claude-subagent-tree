@@ -9,8 +9,8 @@ from datetime import UTC, datetime
 import pytest
 from test_core import core_for, line, use
 
-from agent_talk_viewer import files
-from agent_talk_viewer.core import epoch
+from agent_talk_viewer import files, sessions
+from agent_talk_viewer.core import Core, epoch
 from agent_talk_viewer.sessions import SessionIndex
 
 
@@ -380,8 +380,52 @@ def test_first_scan_shows_recent_sessions_early(home, monkeypatch):
     monkeypatch.setattr("agent_talk_viewer.sessions.time.monotonic", lambda: next(clock))
     index, seen = SessionIndex(root=home / "claude" / "projects"), []
     index.refresh(tick=lambda: seen.append(len(index.files)))
-    assert seen == [1, 2, 3, 4, 5, 6] and index.ready
+    assert seen == [1, 2, 6, 6, 6, 6] and index.ready  # 主会话读完时，子代理也都登记上了
     assert "n2" in next(iter(index.files))
+
+
+def test_listed_before_subagents_are_read(home):
+    session(home, "s1", [dispatch("00:01", "t1", "甲")], a1=([line("user", "00:02", "做甲"), line("assistant", "00:03", text("做完"))],
+                                                          {"description": "甲", "toolUseId": "t1", "finished": True}))
+    core, shown = Core(index=SessionIndex(cache=home / "index.json")), []
+    regroup = core._regroup
+
+    def tick():
+        regroup()
+        shown.append((core.overview()["discussions"][0], core.subagents("s1")["agents"][0]))
+
+    core._regroup = tick
+    core.refresh()
+    (early, agent), (final, done) = shown[0], shown[-1]
+    assert (early["subs"], early["size"], early["last"]) == (1, final["size"], epoch("2026-01-01T00:00:01+00:00"))
+    assert (agent["title"], agent["status"], agent["finished"]) == ("甲", "completed", None)
+    assert early["rev"] != final["rev"] and done["finished"] == epoch("2026-01-01T00:00:03+00:00")
+
+
+@pytest.mark.parametrize("broken", [False, True])
+def test_parallel_scan_gives_the_same_result(home, monkeypatch, broken):
+    """几个进程同时扫描的结果与逐个扫描一致；扫描进程中途退出时，在本进程里接着扫。"""
+    for n in range(6):
+        session(home, f"甲 {n}", [dispatch("00:01", "t1", "甲")], a1=([line("user", "00:02", f"第{n}场"), line("assistant", "00:03", text("😀完"))],
+                                                                 {"description": "甲", "toolUseId": "t1"}))
+    root = home / "claude" / "projects"
+    plain = SessionIndex(root=root)
+    plain.refresh()
+    monkeypatch.setattr(sessions, "PARALLEL_FROM", 0)
+    monkeypatch.setattr(sessions.os, "cpu_count", lambda: 8)
+    asked, ask = [], sessions._ask_worker
+
+    def spy(proc, path, rec):
+        if broken and len(asked) >= 2:
+            proc.kill()
+        asked.append(ask(proc, path, rec))
+        return asked[-1]
+
+    monkeypatch.setattr(sessions, "_ask_worker", spy)
+    index = SessionIndex(root=root)
+    index.refresh()
+    assert index.files == plain.files and index.ready and index.progress == 1
+    assert len(asked) == 12 if not broken else 2 <= len(asked) < 12
 
 
 def test_overview_gives_what_the_sidebar_sorts_by(home):

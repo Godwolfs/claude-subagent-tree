@@ -16,7 +16,10 @@ import itertools
 import json
 import logging
 import os
+import queue
 import re
+import subprocess
+import sys
 import threading
 import time
 import zlib
@@ -24,13 +27,15 @@ from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
 
-from . import files
+from . import files, runner
 from .jobs import clip, epoch, known_status, new_job
 
 INDEX_VERSION = 8
 HANDBACK = "SubagentHandback"  # 子代理用这个工具把结果交回上级；没有调用时，最后一段发言就是交回内容
 PASSED = ("followup", "report", "note")  # 代理之间的往来：补发给下级、下级交回、收到的其他消息
 CLAIMED = "claimed"  # 只在交回内容里提到、期间有变动的文件，依据比命令弱
+PARALLEL_FROM = 200_000_000  # 要读的内容超过这么多字节时，用几个进程同时扫描
+MAX_WORKERS = 4
 SAVE_EVERY = 60  # 秒；缓存较大，正在使用 Claude 时不必每次有新内容都写一遍
 MALFORMED = (ValueError, TypeError, AttributeError, KeyError)  # 单行记录的结构与预期不符，跳过这一行
 log = logging.getLogger("agent_talk_viewer")
@@ -108,6 +113,10 @@ def _new_record() -> dict[str, Any]:
             "sub": None, "meta": {}, "meta_mtime": 0, "tail": None}
 
 
+def _new_brief() -> dict[str, Any]:
+    return {"task": "", "said": "", "handback": "", "start": None, "end": None, "tools": 0, "files": {}, "open": {}}
+
+
 def _tail_of(line: bytes) -> list[int]:
     """已读部分末尾一小段的长度和校验值。Claude Code 撤回一条记录时会改写文件，靠它发现。"""
     return [len(line[-200:]), zlib.crc32(line[-200:])]
@@ -145,7 +154,8 @@ class SessionIndex:
     def refresh(self, session: str | None = None, tick: Callable[[], None] = lambda: None) -> bool:
         """读入新增内容；有变化时返回 True。session 是某场会话的记录路径，给出时只查它和它的子代理。
 
-        首次扫描要读全部记录，从最近的开始，每隔一两秒更新一次 files 并调用 tick，让界面先显示已经读到的。
+        首次扫描要读全部记录：先读主会话，读完就把子代理登记上，列表这时已经齐全；再从最近的开始读子代理。
+        期间每隔一两秒更新一次 files 并调用 tick，让界面先显示已经读到的。
         """
         with self._lock:
             todo, seen, total = [], set(), 0
@@ -177,20 +187,27 @@ class SessionIndex:
             files = {p: r for p, r in self.files.items() if session is not None or p in seen}
             changed = bool(todo) or len(files) != len(self.files)
             done, shown, kept = 0, time.monotonic(), time.monotonic()
-            todo.sort(key=lambda x: -x[2].st_mtime_ns)
-            for path, rec, st in todo:
-                before = rec["offset"]
-                try:
-                    self._scan(path, rec)
-                except OSError:
-                    continue
-                rec["size"], rec["mtime"] = st.st_size, st.st_mtime_ns
-                files[path] = rec
-                done += rec["offset"] - before
-                self.progress = done / total if total else 1.0
-                if rec["sub"] is not None:
-                    _read_meta(path, rec)
-                if not self.ready and time.monotonic() - shown > 1.5:
+            todo.sort(key=lambda x: (_is_sub(x[0]), -x[2].st_mtime_ns))
+            mains = sum(not _is_sub(path) for path, _, _ in todo)  # 还没读完的主会话
+            if not self.ready and not mains:
+                _register(todo, files)
+            before = {path: rec["offset"] for path, rec, _ in todo}
+            workers = min(MAX_WORKERS, (os.cpu_count() or 1) // 2) if total > PARALLEL_FROM else 1
+            for path, rec, st in _scan_all(todo, workers):
+                listed = False
+                if not _is_sub(path):
+                    mains -= 1
+                    listed = not self.ready and not mains
+                if rec is not None:
+                    rec["size"], rec["mtime"] = st.st_size, st.st_mtime_ns
+                    files[path] = rec
+                    done += rec["offset"] - before[path]
+                    self.progress = done / total if total else 1.0
+                    if rec["sub"] is not None:
+                        _read_meta(path, rec)
+                if listed:
+                    _register(todo, files)
+                if listed or (not self.ready and time.monotonic() - shown > 1.5):
                     self.files = dict(files)
                     tick()
                     shown = time.monotonic()
@@ -222,8 +239,8 @@ class SessionIndex:
 
     @staticmethod
     def _scan(path: str, rec: dict[str, Any]) -> None:
-        if rec["sub"] is None and "subagents" in Path(path).parts:
-            rec["sub"] = {"task": "", "said": "", "handback": "", "start": None, "end": None, "tools": 0, "files": {}, "open": {}}
+        if rec["sub"] is None and _is_sub(path):
+            rec["sub"] = _new_brief()
         seen: dict[str, Any] = {}
         ends = {"newest": b"", "said": b""}
         with open(path, "rb") as fh:
@@ -241,6 +258,108 @@ class SessionIndex:
             if line:
                 with contextlib.suppress(*MALFORMED):
                     _read_brief(rec["sub"], key, line)
+
+
+def _is_sub(path: str) -> bool:
+    return "subagents" in Path(path).parts
+
+
+def _register(todo: list[tuple[str, dict[str, Any], os.stat_result]], found: dict[str, dict[str, Any]]) -> None:
+    """把还没读过的子代理先放进 found，列表和子代理数量不用等它们读完。mtime 留 0，表示内容还没有读。"""
+    for path, _, st in todo:
+        if path not in found and _is_sub(path):
+            found[path] = _new_record() | {"sub": _new_brief(), "size": st.st_size}
+            _read_meta(path, found[path])
+
+
+def _scan_here(path: str, rec: dict[str, Any]) -> dict[str, Any] | None:
+    try:
+        SessionIndex._scan(path, rec)
+    except OSError:
+        return None
+    return rec
+
+
+def _scan_all(todo: list[tuple[str, dict[str, Any], os.stat_result]], workers: int) -> Iterator[tuple[str, dict[str, Any] | None, os.stat_result]]:
+    """依次给出扫描结果，读不了的给出 None。workers 大于 1 时由几个进程同时扫描，给出的顺序不固定。"""
+    if workers < 2:
+        for path, rec, st in todo:
+            yield path, _scan_here(path, rec), st
+        return
+    left, take, stop = iter(todo), threading.Lock(), threading.Event()
+    done: queue.SimpleQueue[tuple[str, dict[str, Any] | None, os.stat_result] | None] = queue.SimpleQueue()
+
+    def work() -> None:
+        proc = _start_worker()
+        try:
+            while not stop.is_set():
+                with take:
+                    item = next(left, None)
+                if item is None:
+                    break
+                path, rec, st = item
+                fresh = None
+                if proc:
+                    try:
+                        fresh = _ask_worker(proc, path, rec)
+                    except (OSError, ValueError):
+                        log.warning("扫描进程中断，改在本进程里继续", exc_info=True)
+                        proc.kill()
+                        proc = None
+                done.put((path, fresh or _scan_here(path, rec), st))
+        finally:
+            done.put(None)
+            if proc and proc.stdin:
+                with contextlib.suppress(OSError):
+                    proc.stdin.close()  # 扫描进程读到结尾就退出
+
+    for _ in range(workers):
+        threading.Thread(target=work, daemon=True).start()
+    try:
+        while workers:
+            item = done.get()
+            if item is None:
+                workers -= 1
+            else:
+                yield item
+    finally:
+        stop.set()
+
+
+def _start_worker() -> subprocess.Popen[bytes] | None:
+    """启动一个扫描进程；启动不了时返回 None。本程序退出后管道断开，它也会退出。"""
+    me = [sys.executable] if runner.FROZEN else [sys.executable, "-P", "-m", "agent_talk_viewer"]
+    env = os.environ | ({"PYINSTALLER_RESET_ENVIRONMENT": "1"} if runner.FROZEN else {})
+    # 不要调低优先级：电脑忙的时候会慢一倍多
+    flags = subprocess.CREATE_NO_WINDOW if runner.IS_WINDOWS else 0
+    try:
+        return subprocess.Popen([*me, "scan"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=env, creationflags=flags)
+    except OSError:
+        log.warning("扫描进程没有启动", exc_info=True)
+        return None
+
+
+def _ask_worker(proc: subprocess.Popen[bytes], path: str, rec: dict[str, Any]) -> dict[str, Any] | None:
+    assert proc.stdin and proc.stdout
+    proc.stdin.write(json.dumps([path, rec]).encode() + b"\n")
+    proc.stdin.flush()
+    line = proc.stdout.readline()
+    if not line.endswith(b"\n"):
+        raise OSError("扫描进程没有返回结果")
+    return json.loads(line)
+
+
+def scan_worker() -> int:
+    """扫描进程：标准输入每行是一份记录的路径和上次读到的状态，读完后在标准输出写一行结果，读不了时写 null。"""
+    with contextlib.suppress(OSError):  # 主程序已经退出
+        for line in sys.stdin.buffer:
+            try:
+                rec = _scan_here(*json.loads(line))
+            except Exception:
+                rec = None  # 主程序会自己再读一次，并留下错误记录
+            sys.stdout.buffer.write(json.dumps(rec).encode() + b"\n")
+            sys.stdout.buffer.flush()
+    return 0
 
 
 def _scan_line(rec: dict[str, Any], line: bytes, seen: dict[str, Any], ends: dict[str, bytes]) -> None:

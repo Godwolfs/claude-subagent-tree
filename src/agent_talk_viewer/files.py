@@ -124,7 +124,7 @@ def _file_times(path: str) -> tuple[float, float] | None:
 
 def _drive(path: str) -> str:
     """Git Bash 的 /c/dir 写法换成 C:/dir。"""
-    return re.sub(r"^/([A-Za-z])/", r"\1:/", path)
+    return re.sub(r"^/([A-Za-z])/", r"\1:/", path) if path.startswith("/") else path
 
 
 def describe(path: str) -> dict[str, Any]:

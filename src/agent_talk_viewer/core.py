@@ -157,9 +157,9 @@ class Core:
                 disc["title"] = " ".join(first.split()) or self._first_words(disc["path"]) or disc["project"]
             running = self._waiting([self._agent_info(p, r) for p, r in ((p, index_files[p]) for p in disc["agents"]) if not r["meta"].get("finished")])
             disc["live"] = [{k: a[k] for k in ("id", "title", "tools")} for a in sorted(running, key=lambda a: a["created"] or 0) if a["status"] == "running"]
-            # 界面用它判断要不要重读：任务进度、子代理数量和完成数，以及会话记录读到了哪里
+            # 界面用它判断要不要重读：任务进度、子代理数量、完成数和还没读的数量，以及会话记录读到了哪里
             disc["rev"] = zlib.crc32(json.dumps([[k, jobs[k]["status"], len(jobs[k]["items"]), len(jobs[k]["final"])] for k in disc["jobs"]] + [
-                len(briefs), sum(bool(r["meta"].get("finished")) for r in briefs), (index_files.get(disc["path"]) or {}).get("offset", 0)]).encode())
+                len(briefs), sum(bool(r["meta"].get("finished")) for r in briefs), sum(not r["mtime"] for r in briefs), (index_files.get(disc["path"]) or {}).get("offset", 0)]).encode())
         return found
 
     def _span(self, path: str | None) -> tuple[float | None, float | None]:
