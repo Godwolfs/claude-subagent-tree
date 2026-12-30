@@ -1,5 +1,6 @@
 """子代理及多层子代理的对话。"""
 
+import io
 import json
 import os
 import re
@@ -417,7 +418,9 @@ def test_parallel_scan_gives_the_same_result(home, monkeypatch, broken):
 
     def spy(proc, path, rec):
         if broken and len(asked) >= 2:
-            proc.kill()
+            # 断开输入让它自己退出。不用 kill：虚拟环境的 python.exe 只是启动器，真正的扫描进程过一会儿才结束，还可能接着回答
+            proc.stdin.close()
+            proc.stdin = io.BytesIO()
         asked.append(ask(proc, path, rec))
         return asked[-1]
 
