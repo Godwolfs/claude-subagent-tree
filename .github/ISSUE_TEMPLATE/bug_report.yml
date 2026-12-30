@@ -1,0 +1,23 @@
+name: Bug report
+description: Something does not work as described.
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: Steps, what you saw and what you expected. Remove private paths and conversation text.
+    validations:
+      required: true
+  - type: input
+    id: versions
+    attributes:
+      label: Versions
+      placeholder: Agent Talk Viewer 0.1.0, Windows 11
+    validations:
+      required: true
+  - type: textarea
+    id: log
+    attributes:
+      label: Log
+      description: Relevant lines from app.log in %LOCALAPPDATA%\AgentTalkViewer (app.previous.log if you have restarted the app since), with private content removed.

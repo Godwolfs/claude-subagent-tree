@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="{{lang}}" data-theme="{{theme}}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'">
+<title>{{title}}</title>
+<style>
+{{css}}
+/* 以下只用于导出的网页 */
+#top{padding:12px 24px 10px;display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center}#top h1{font-size:16px;flex:none;max-width:100%}#top .treefind{width:220px;padding:4px 10px}#count,#from{font-size:12px;color:var(--dim)}#from{flex-basis:100%;display:flex;flex-wrap:wrap;gap:2px 18px}
+.shut>.kids{display:none}.shut>.cell.has::after{display:none}.shut>.cell>.nfold svg{transform:none}.away,.twig.first>.cell>.up{display:none}.node.found{box-shadow:0 0 0 2px var(--agy)}
+#info{position:relative;width:min(420px,45%);flex:none;overflow:auto;border-left:1px solid var(--line);padding:14px 18px 30px;background:var(--side)}#info:focus{outline:0}#info h2{font-size:15px;margin:0 28px 4px 0}#info h3{font-size:12.5px;color:var(--dim);margin:16px 0 4px}#info pre{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;margin:0;padding:0;max-height:none;background:none;border:0}#info p{margin:2px 0;font-size:12.5px;color:var(--dim)}#shut{position:absolute;right:12px;top:10px;font-size:18px;line-height:1;padding:4px 7px;border-radius:7px}#shut:hover{background:var(--hover)}
+@media print{body,#main,#scroll{display:block;height:auto;overflow:visible;container-type:normal}#top .treefind,#top .linkish,#top .seg,#info{display:none!important}.flow{--cw:200px;--gap:40px}.lvs,.cell{position:relative;top:0}.cell{break-inside:avoid}*{print-color-adjust:exact}@page{size:A3 landscape;margin:10mm}}
+</style>
+</head>
+<body>
+<main id="main">
+  <header id="top"><h1>{{title}}</h1><input id="find" class="treefind" type="search" spellcheck="false"><div id="kinds" class="seg"></div><div id="depth" class="seg"></div><span id="count" role="status"></span><button id="mode" class="linkish" type="button"></button>
+    <div id="from"><span id="sum"></span><span>{{folder}}</span><span>{{saved}}</span></div></header>
+  <div id="scroll"><div id="body" class="tree">{{drawing}}</div></div>
+</main>
+<aside id="info" tabindex="-1" hidden></aside>
+<script type="application/json" id="data">{{data}}</script>
+<script type="application/json" id="text">{{text}}</script>
+<script>
+const $ = id => document.getElementById(id), DATA = JSON.parse($('data').textContent), T = JSON.parse($('text').textContent), twigs = [...document.querySelectorAll('.twig')], root = document.documentElement;
+const el = (tag, text) => { const n = document.createElement(tag); if (text) n.textContent = text; return n; };
+const levelOf = w => { let n = 0; for (let x = w.parentElement.closest('.twig'); x; x = x.parentElement.closest('.twig')) n++; return n + (w.closest('.strays') ? 1 : 0); }; // 上级记录不存在的那一组不在主会话下面
+for (const w of twigs) w.level = levelOf(w);
+$('sum').textContent = T.sum; $('mode').textContent = T.mode; $('find').placeholder = T.find; $('find').setAttribute('aria-label', T.find);
+const shut = (w, on) => { w.classList.toggle('shut', on); const f = w.querySelector(':scope>.cell>.nfold'); if (f) { f.classList.toggle('open', !on); f.setAttribute('aria-expanded', !on); f.title = ''; } };
+// 展开到第几层
+const most = Math.max(...twigs.map(w => w.level)), deep = [];
+const show = n => { for (const w of twigs) if (w.level) shut(w, w.level >= n); deep.forEach((b, i) => { b.className = i + 1 === n ? 'on' : ''; b.setAttribute('aria-pressed', i + 1 === n); }); };
+for (let n = 1; n <= most; n++) { const b = el('button', T.levels[n]); b.type = 'button'; b.onclick = () => show(n); deep.push(b); $('depth').append(b); }
+$('depth').hidden = most < 2; show(most);
+$('mode').onclick = () => { root.dataset.theme = root.dataset.theme === 'dark' ? 'light' : 'dark'; };
+let was; addEventListener('beforeprint', () => { was = root.dataset.theme; root.dataset.theme = 'light'; }); addEventListener('afterprint', () => { root.dataset.theme = was; });
+// 搜索名称、任务和交回的内容，或只看派过、没派过下级的；只留下符合的和它们的各级上级
+let kind = 0; const kinds = T.kinds.map((text, i) => { const b = el('button', text); b.type = 'button'; b.onclick = () => { kind = i; sift(); }; $('kinds').append(b); return b; });
+const node = w => w.querySelector(':scope>.cell>.node'), boss = w => w.level > 1 || !!w.querySelector(':scope>.kids');
+const sift = () => {
+  const q = $('find').value.trim().toLowerCase(), hits = new Set(), some = !!q || kind > 0; let n = 0;
+  kinds.forEach((b, i) => { b.className = i === kind ? 'on' : ''; b.setAttribute('aria-pressed', i === kind); });
+  for (const w of twigs) {
+    if (!w.level) continue; const x = node(w), d = DATA[x.dataset.id], found = !!q && [x.textContent, d?.task, d?.reply].some(v => v?.toLowerCase().includes(q)), hit = (!q || found) && (!kind || boss(w) === (kind === 1));
+    x.classList.toggle('found', found && hit); if (hit) n++; if (some && hit) for (let v = w; v; v = v.parentElement.closest('.twig')) { hits.add(v); if (v !== w && q) shut(v, false); }
+  }
+  for (const w of twigs) w.classList.toggle('away', some && w.level > 0 && !hits.has(w));
+  for (const box of document.querySelectorAll('.kids')) { const list = [...box.children].filter(w => !w.classList.contains('away')); for (const w of box.children) { w.classList.toggle('first', w === list[0]); w.classList.toggle('last', w === list.at(-1)); } } // 竖线从看得见的第一个画到最后一个
+  $('count').textContent = some ? T.found.replace('{n}', () => n) : '';
+  if (q) document.querySelector('.found')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+};
+$('find').oninput = sift; $('kinds').hidden = most < 2; sift();
+// 点击卡片看任务和交回的内容，点击数字收起或展开
+const info = $('info'), close = () => { const x = document.querySelector('.seen'), back = info.contains(document.activeElement); info.hidden = true; x?.classList.remove('seen'); if (back) x?.focus({ preventScroll: true }); };
+document.querySelector('.flow').addEventListener('click', e => {
+  const f = e.target.closest('.nfold'), n = e.target.closest('.node'); if (f) { const w = f.closest('.twig'); shut(w, !w.classList.contains('shut')); return; } if (!n) return;
+  const d = DATA[n.dataset.id]; close(); if (!d) return; n.classList.add('seen'); const x = el('button', '×'); x.id = 'shut'; x.type = 'button'; x.setAttribute('aria-label', T.close); x.onclick = close;
+  const above = n.closest('.twig').parentElement.closest('.twig')?.querySelector(':scope>.cell>.node'), out = [x, el('h2', n.children[1].textContent), el('p', n.children[0].textContent), el('p', n.children[2].textContent)];
+  if (above) out.push(el('p', T.by + above.children[1].textContent)); for (const k of ['task', 'reply']) if (d[k]) out.push(el('h3', T[k]), el('pre', d[k]));
+  info.replaceChildren(...out); info.hidden = false; info.scrollTop = 0; info.focus({ preventScroll: true });
+});
+addEventListener('keydown', e => { if (e.key === 'Escape') close(); });
+// 指到某一个时，标出从主会话到它的整条连线
+let hot = []; const mark = e => {
+  for (const [n, c] of hot) n.classList.remove(c); hot = []; const add = (n, c) => { n.classList.add(c); hot.push([n, c]); };
+  for (let w = e?.target.closest('.node')?.closest('.twig'), up; w; w = up) { add(w, 'hot'); up = w.parentElement.closest('.twig'); if (up) { add(up, 'via'); for (let x = w.previousElementSibling; x; x = x.previousElementSibling) add(x, 'pass'); } }
+};
+const flow = document.querySelector('.flow'); flow.onmouseover = mark; flow.onmouseleave = () => mark(); flow.addEventListener('focusin', mark);
+</script>
+</body>
+</html>

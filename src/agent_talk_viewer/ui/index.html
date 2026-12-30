@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' file: 'unsafe-eval'; style-src 'self' file: 'unsafe-inline'; img-src 'self' file: data:; connect-src 'none'">
+<title>Agent Talk Viewer</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<aside id="side">
+  <div class="brand"><img src="logo.png" alt="" width="24" height="24"><b>Agent Talk</b><button id="sideHide" class="icon"></button></div>
+  <button id="new" class="navbtn"></button>
+  <input id="search" type="search" spellcheck="false">
+  <div id="pick"><div id="filters"></div><button id="arrangeBtn" class="icon" popovertarget="arrange"></button></div>
+  <div id="arrange" class="menu" popover></div>
+  <nav id="list"></nav>
+  <div id="status"></div>
+  <button id="settings" class="navbtn"></button>
+  <div id="sideGrip" class="grip" role="separator" aria-orientation="vertical" tabindex="0"></div>
+</aside>
+<main id="main">
+  <button id="sideShow" class="icon"></button>
+  <button id="panelShow" class="icon" hidden></button>
+  <header id="head" hidden>
+    <div class="titles"><h1 id="title"></h1><div id="meta"></div></div>
+    <button id="toc" class="linkish" popovertarget="outline" hidden></button>
+    <div id="tabs" class="seg"></div>
+    <button id="export" aria-haspopup="menu"></button>
+  </header>
+  <nav id="live" hidden></nav>
+  <nav id="crumbs" hidden></nav>
+  <div id="finder" hidden><input id="findText" type="search" spellcheck="false"><span id="findCount" role="status"></span><button id="findUp" class="icon"></button><button id="findDown" class="icon"></button><button id="findClose" class="icon"></button></div>
+  <div id="views" hidden></div>
+  <div id="scroll"><div id="body"></div></div>
+  <div id="dock"><div id="jump"><button id="toTop" class="icon" hidden></button><button id="bottom" class="icon" hidden></button></div><form id="composer"></form></div>
+</main>
+<section id="panel" hidden><div id="pane"></div><div id="panelGrip" class="grip" role="separator" aria-orientation="vertical" tabindex="0"></div></section>
+<dialog id="prefs"></dialog>
+<nav id="outline" popover></nav>
+<div id="toast" role="status"></div>
+<script src="i18n.js"></script>
+<script src="markdown.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

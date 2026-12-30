@@ -1,0 +1,50 @@
+[build-system]
+requires = ["hatchling>=1.25"]
+build-backend = "hatchling.build"
+
+[project]
+name = "agent-talk-viewer"
+dynamic = ["version"]
+description = "Lightweight Windows desktop app that shows what Claude Code, Codex and Antigravity (agy) said to each other through MCP, and which files they produced."
+readme = "README.md"
+requires-python = ">=3.12"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "Godwolfs" }]
+keywords = ["claude-code", "codex", "antigravity", "agy", "gemini", "mcp", "viewer", "desktop"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Environment :: Win32 (MS Windows)",
+    "Intended Audience :: Developers",
+    "Operating System :: Microsoft :: Windows",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+]
+dependencies = ["pywebview>=6,<7"]
+
+[project.gui-scripts]
+agent-talk-viewer = "agent_talk_viewer.__main__:run"
+
+[dependency-groups]
+dev = ["pytest>=8", "ruff>=0.6", "pyinstaller>=6.10"]
+
+[tool.hatch.version]
+path = "src/agent_talk_viewer/__init__.py"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/agent_talk_viewer"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP"]
+ignore = ["E501"]
+
+[tool.ruff.lint.isort]
+known-third-party = ["build"] # packaging/build.py，避免打包后与 build/ 目录混淆
