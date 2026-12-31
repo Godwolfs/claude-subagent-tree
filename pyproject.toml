@@ -3,15 +3,15 @@ requires = ["hatchling>=1.25"]
 build-backend = "hatchling.build"
 
 [project]
-name = "agent-tree-viewer"
+name = "claude-subagent-tree"
 dynamic = ["version"]
-description = "Lightweight Windows desktop app that shows what Claude Code, Codex and Antigravity (agy) said to each other through MCP, and which files they produced."
+description = "Lightweight Windows desktop app for reading Claude Code conversations, its subagents at every level and their token usage, plus its MCP discussions with Codex and Antigravity (agy)."
 readme = "README.md"
 requires-python = ">=3.12"
 license = "MIT"
 license-files = ["LICENSE"]
 authors = [{ name = "Godwolfs" }]
-keywords = ["claude-code", "codex", "antigravity", "agy", "gemini", "mcp", "viewer", "desktop"]
+keywords = ["claude-code", "subagents", "token-usage", "codex", "antigravity", "agy", "gemini", "mcp", "viewer", "desktop"]
 classifiers = [
     "Development Status :: 4 - Beta",
     "Environment :: Win32 (MS Windows)",
@@ -21,19 +21,22 @@ classifiers = [
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
 ]
-dependencies = ["pywebview>=6,<7"]
+dependencies = [
+    "pywebview>=6,<7",
+    "zstandard>=0.25",
+]
 
 [project.gui-scripts]
-agent-tree-viewer = "agent_tree_viewer.__main__:run"
+claude-subagent-tree = "claude_subagent_tree.__main__:run"
 
 [dependency-groups]
 dev = ["pytest>=8", "ruff>=0.6", "pyinstaller>=6.10"]
 
 [tool.hatch.version]
-path = "src/agent_tree_viewer/__init__.py"
+path = "src/claude_subagent_tree/__init__.py"
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/agent_tree_viewer"]
+packages = ["src/claude_subagent_tree"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

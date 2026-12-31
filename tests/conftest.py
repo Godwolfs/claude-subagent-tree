@@ -14,7 +14,7 @@ FAKE = Path(__file__).parent / "fake_cli.py"
 @pytest.fixture
 def home(tmp_path, monkeypatch):
     for name, value in {"USERPROFILE": tmp_path, "HOME": tmp_path, "CODEX_CLI_MCP_HOME": tmp_path / "codex",
-                        "AGY_CLI_MCP_HOME": tmp_path / "agy", "CLAUDE_CONFIG_DIR": tmp_path / "claude",
+                        "AGY_CLI_MCP_HOME": tmp_path / "agy", "CLAUDE_CONFIG_DIR": tmp_path / "claude", "CODEX_HOME": tmp_path / "codex-home",
                         "CODEX_BIN": FAKE, "AGY_BIN": FAKE}.items():
         monkeypatch.setenv(name, str(value))
     return tmp_path

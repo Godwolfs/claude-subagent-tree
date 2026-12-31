@@ -144,13 +144,13 @@ def agent(core: Core, disc: str, who: str, steps: bool, lang: str) -> tuple[str,
         me = "Claude" if main else one_line(title)
         for it in r["items"]:
             kind, at = it["type"], it["at"]
-            if kind == "reasoning" or kind == "tool" and not it.get("agent"):
+            if kind in ("reasoning", "hook") or kind == "tool" and not it.get("agent"):
                 if not steps:
                     continue
                 if kind == "reasoning":
                     yield f"**{t('reasoning')}** · {stamp(at)}\n\n" + body(it["text"])
                 else:
-                    yield tool(it["name"], step(it["id"]) or it, at, t)
+                    yield tool(("Hook · " if kind == "hook" else "") + it["name"], step(it["id"]) or it, at, t)
                 continue
             other, extra = name(it.get("agent")), ""
             if kind == "task":
@@ -208,7 +208,7 @@ def talk(core: Core, disc: str, only: str, brief: bool, steps: bool, lang: str) 
                 who = NAMES[job["agent"]] + ("" if chat else f" #{job['number']}")
                 line = f"{t('you') if job['mine'] else 'Claude'} → {who}" if kind == "request" else who
                 if kind == "reply":
-                    extra = " · ".join(x for x in (one_line(job["model"]), "" if job["status"] == "completed" else t(job["status"])) if x)
+                    extra = " · ".join(x for x in (one_line(job["model"]), one_line(job["effort"]), "" if job["status"] == "completed" else t(job["status"])) if x)
             elif kind == "user":
                 line = t("you")
             elif kind == "claude_file":

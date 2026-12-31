@@ -10,7 +10,7 @@
 ## Reporting a vulnerability
 
 Please report security issues privately through
-[GitHub private vulnerability reporting](https://github.com/Godwolfs/agent-tree-viewer/security/advisories/new),
+[GitHub private vulnerability reporting](https://github.com/Godwolfs/claude-subagent-tree/security/advisories/new),
 not in a public issue. Include the version, your Windows version, the steps to reproduce and the impact you expect.
 
 You should get a first response within 7 days. Fixes are released for the latest version only.

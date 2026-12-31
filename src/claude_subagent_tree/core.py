@@ -14,11 +14,12 @@ import uuid
 import zlib
 from bisect import bisect_left, bisect_right
 from collections.abc import Callable, Iterable, Iterator
+from datetime import date
 from pathlib import Path
 from typing import Any
 
-from . import agents, files, runner, sessions
-from .jobs import JobStore, epoch, summary
+from . import agents, files, rules, runner, sessions
+from .jobs import JobStore, epoch, spent, summary
 
 INFER_WINDOW = 3600  # 任务创建后多少秒内在会话里首次出现编号，才推断为该会话派出
 
@@ -41,6 +42,7 @@ class Core:
         self._asked = 0.0  # 界面最近一次打开内容的时间
         self._lock = threading.Lock()
         self._readers_lock = threading.Lock()
+        self._overlaps: dict[str, dict[str, Any]] = {}  # 第一条回复的编号 -> 几份记录共有的用量，见 _copied
         self._names: dict[str, tuple[str, int]] = {}  # 没有标题的会话记录 -> (用户说的第一句话, 查找时的记录大小)
         self._spans: dict[str, tuple[int, float | None, float | None]] = {}  # 会话记录 -> (读到的位置, 最早时间, 最晚时间)
 
@@ -278,7 +280,7 @@ class Core:
                 item = {**ev, "id": f"e:{i}", "at": epoch(ev["at"]) or 0, "near": bool(ev.get("related"))}
                 if ev["type"] == "subagent":
                     path, meta = subs.get(ev["id"]) or (None, {})
-                    item.update(id=f"s:{ev['id']}", model=meta.get("model") or ev["model"], final="", finished=epoch(ev["finished"]),
+                    item.update(id=f"s:{ev['id']}", model=meta.get("model") or ev["model"], effort=meta.get("effort"), final="", finished=epoch(ev["finished"]),
                                 agent=sessions.agent_id(path) if path else None)
                     sent.setdefault(item["agent"], item)
                 elif ev["type"] in sessions.PASSED:
@@ -295,8 +297,8 @@ class Core:
                         continue
                     item = {**ev, "id": f"x:{Path(path).stem}:{i}", "at": epoch(ev["at"]) or 0, "near": False}
                     if ev["type"] == "subagent":  # 它再往下派出的子代理
-                        child = subs.get(ev["id"], (None, {}))[0]
-                        item.update(id=f"s:{ev['id']}", agent=sessions.agent_id(child) if child else None, finished=epoch(ev["finished"]))
+                        child, meta = subs.get(ev["id"]) or (None, {})
+                        item.update(id=f"s:{ev['id']}", model=meta.get("model") or ev["model"], effort=meta.get("effort"), agent=sessions.agent_id(child) if child else None, finished=epoch(ev["finished"]))
                     else:
                         item["title"] = title or ""
                     entries.append(item)
@@ -528,6 +530,147 @@ class Core:
             return reader.step(use_id, 400_000 if full else 4000) or {"missing": True}
         except OSError:
             return {"missing": True}
+
+    def rules(self, disc_id: str | None = None) -> dict[str, Any]:
+        """各级规则文件和记忆文件，按项目排列，最近用过的项目在前。给出会话时只看它所在的项目。"""
+        folders: dict[str, list[str]] = {}
+        for path, rec in sorted(self.index.files.items(), key=lambda x: -x[1]["mtime"]):
+            if rec["sub"] is None:
+                known = folders.setdefault(Path(path).parent.name, [])
+                if rec["cwd"] and rec["cwd"] not in known:
+                    known.append(rec["cwd"])
+        for folder in sorted(self.index.root.glob("*/memory")):  # 会话已经删除、只剩记忆的项目
+            folders.setdefault(folder.parent.name, [])
+        if disc_id:
+            disc = self._shown[1].get(disc_id) or {}
+            name, cwd = Path(disc["path"]).parent.name if disc.get("path") else "", disc.get("cwd")
+            folders = {name: sorted(folders.get(name, []), key=lambda c: c != cwd)} if name else {}
+        return rules.collect(self.index.root, folders)
+
+    def _copied(self) -> dict[str, dict[str, list[int]]]:
+        """恢复或分叉会话时，新记录的开头是从旧记录复制来的。返回各份记录里复制来的用量，算总数时要扣掉。
+
+        复制来的部分和原来的编号相同，所以第一条回复相同的几份记录才需要比较。
+        """
+        groups: dict[str, list[tuple[str, dict[str, Any]]]] = {}
+        for path, rec in list(self.index.files.items()):
+            if first := rec["counted"].get("first"):
+                groups.setdefault(first, []).append((path, rec))
+        out: dict[str, dict[str, list[int]]] = {}
+        for first, group in groups.items():
+            if len(group) < 2:
+                continue
+            group.sort(key=lambda x: x[1]["mtime"])  # 最早停下的当作原来的
+            size = {path: sum(n[0] for n in rec["usage"].values()) for path, rec in group}
+            known = self._overlaps.get(first)
+            # 两边都有了自己的新内容之后，共有的部分不会再变，不必重读
+            if known is None or known["paths"] != set(size) or any(size[p] != n and known["shared"].get(p, 0) >= n for p, n in known["size"].items()):
+                seen: set[str] = set()
+                extra: dict[str, dict[str, list[int]]] = {}
+                shared: dict[str, int] = {}
+                try:
+                    replies = {path: sessions.replies_in(path) for path in size}
+                except OSError:
+                    continue
+                for path, found in replies.items():
+                    for reply, (key, counts) in found.items():
+                        if reply in seen:
+                            sessions.add_usage(extra.setdefault(path, {}), key, counts)
+                    seen |= found.keys()
+                    shared[path] = max((len(found.keys() & other.keys()) for p, other in replies.items() if p != path), default=0)
+                known = self._overlaps[first] = {"paths": set(size), "size": size, "shared": shared, "extra": extra}
+            out.update(known["extra"])
+        return out
+
+    @staticmethod
+    def _usage_rows(rec: dict[str, Any], copied: dict[str, list[int]]) -> list[list[Any]]:
+        usage = dict(rec["usage"])
+        for key, counts in copied.items():
+            sessions.add_usage(usage, key, counts, -1)
+        return [[*key.split("|", 2), *counts] for key, counts in usage.items() if counts[0] > 0]
+
+    def usage(self, disc_id: str | None = None) -> dict[str, Any]:
+        """token 用量。每行是：日期、模型、思考强度，然后是 sessions._usage_of 说明的各项用量。
+
+        Claude 的来自会话记录：不给会话时列出全部会话，各分主会话和子代理；给出时列出这场会话里的每个代理。
+        calls 是 GPT 和 Gemini 的，来自任务记录，见 _calls。
+        """
+        copied, by_model = self._copied(), dict[str, int]()
+        records = list(self.index.files.items())
+        for _, rec in records:
+            for key, counts in list(rec["usage"].items()):
+                model = key.split("|", 2)[1]
+                by_model[model] = by_model.get(model, 0) + sum(counts[1:5])
+        models = sorted(by_model, key=lambda m: -by_model[m])  # 全部用量的顺序：同一个模型在哪一页都是同一种颜色
+        head = {"models": models, "ready": self.index.ready, **self._calls(disc_id)}
+        if disc_id:
+            disc = self.discussions.get(disc_id)
+            found = dict(records)
+            agents = [{"id": "main", "title": None, "level": 0, "rows": self._usage_rows(found[disc["path"]], copied.get(disc["path"], {})),
+                       "copied": sum(n[0] for n in copied.get(disc["path"], {}).values())}] if disc and disc["path"] in found else []
+            info = {a["id"]: a for a in self.subagents(disc_id)["agents"]} if disc else {}
+            for path in disc["agents"] if disc else []:
+                a = info.get(sessions.agent_id(path))
+                if a and path in found:
+                    agents.append({k: a[k] for k in ("id", "title", "level", "kind", "status")} | {
+                        "rows": self._usage_rows(found[path], copied.get(path, {})), "copied": sum(n[0] for n in copied.get(path, {}).values())})
+            return head | {"agents": agents}
+        out: dict[str, dict[str, Any]] = {}
+        for path, rec in records:
+            sid, main = sessions.session_of(path)
+            if sid not in out:
+                own = self.index.files.get(main) or rec
+                out[sid] = {"id": sid, "title": own["title"] or own["auto_title"] or self._first_words(main), "cwd": own["cwd"], "project": folder_name(own["cwd"]),
+                            "listed": sid in self.discussions, "path": main, "subs": 0, "main": [], "agents": {}}
+            rows = self._usage_rows(rec, copied.get(path, {}))
+            if rec["sub"] is None:
+                out[sid]["main"] = rows
+            else:
+                out[sid]["subs"] += bool(rows)
+                for row in rows:  # 子代理很多，合在一起
+                    sessions.add_usage(out[sid]["agents"], "|".join(row[:3]), row[3:])
+        for one in out.values():
+            one["agents"] = [[*key.split("|", 2), *counts] for key, counts in one["agents"].items()]
+        return head | {"sessions": [s for s in out.values() if s["main"] or s["agents"]]}
+
+    def _calls(self, disc_id: str | None) -> dict[str, Any]:
+        """Claude 对 GPT 和 Gemini 的调用，不含用户在本程序里直接发起的。每行的用量后面还有：完成的次数、没有记录用量的次数、完成的任务共用的秒数。
+
+        不给讨论时，calls 是每场讨论一项，按模型和强度合计；给出时是这一场里的每次调用。outside 是两方各自的模型，用得多的在前。
+        """
+        jobs, discussions = self.jobs, self.discussions
+        own = spent(list(jobs.values()))  # 续谈要减去之前的累计值，所以用户发起的也要参与计算
+        rows: dict[str, list[Any]] = {}
+        count: dict[str, dict[str, int]] = {"codex": {}, "agy": {}}
+        for key, job in jobs.items():
+            start, end, done = epoch(job["created"]), epoch(job["finished"]), job["status"] == "completed"
+            if start is None or job["viewer"]:
+                continue
+            seconds = max(0, round(end - start)) if done and end else 0
+            rows[key] = [str(date.fromtimestamp(start)), job["model"] or "", job["effort"] or "", 1, *(own[key] or [0] * 5), int(done), int(own[key] is None), seconds]
+            seen = count[job["agent"]]
+            seen[rows[key][1]] = seen.get(rows[key][1], 0) + 1
+        outside = {agent: sorted(seen, key=lambda m: -seen[m]) for agent, seen in count.items()}
+        if disc_id:
+            calls, number = [], {"codex": 0, "agy": 0}  # 编号与对话里的一致
+            for key in (discussions.get(disc_id) or {"jobs": []})["jobs"]:
+                if job := jobs.get(key):
+                    number[job["agent"]] += 1
+                    if key in rows:
+                        calls.append({k: summary(job)[k] for k in ("key", "agent", "status", "preview")} | {
+                            "created": epoch(job["created"]), "number": number[job["agent"]], "rows": [rows[key]]})
+            return {"outside": outside, "calls": calls}
+        out, taken = [], set[str]()
+        for disc in sorted(discussions.values(), key=lambda d: min((rows[k][0] for k in d["jobs"] if k in rows), default="")):
+            sums: dict[str, dict[str, list[int]]] = {"codex": {}, "agy": {}}
+            for key in disc["jobs"]:
+                if key in rows and key not in taken:  # 分叉的会话与原来的会话有相同的调用，只算一次
+                    taken.add(key)
+                    sessions.add_usage(sums[jobs[key]["agent"]], "|".join(rows[key][:3]), rows[key][3:])
+            if any(sums.values()):
+                out.append({k: disc[k] for k in ("id", "title", "cwd", "project")} | {"linked": disc["kind"] == "session"} | {
+                    agent: [[*key.split("|", 2), *counts] for key, counts in total.items()] for agent, total in sums.items()})
+        return {"outside": outside, "calls": out}
 
     def stepper(self, disc_id: str, agent: str) -> Callable[[str], dict[str, Any] | None]:
         """导出用：返回一个函数，逐次取工具调用的完整输入输出，不必每次重新读记录。读不到时为 None。"""

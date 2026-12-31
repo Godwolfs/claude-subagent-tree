@@ -11,8 +11,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from agent_tree_viewer import main as app
-from agent_tree_viewer import runner
+from claude_subagent_tree import main as app
+from claude_subagent_tree import runner
 
 
 @pytest.fixture(autouse=True)
@@ -139,7 +139,7 @@ def test_one_instance_per_data_folder(tmp_path):
     assert first.name == again.name != other.name
     try:
         assert first.acquire() and not again.acquire() and other.acquire()
-        code = "import sys; from pathlib import Path; from agent_tree_viewer.main import Instance; sys.exit(Instance(Path(sys.argv[1])).acquire())"
+        code = "import sys; from pathlib import Path; from claude_subagent_tree.main import Instance; sys.exit(Instance(Path(sys.argv[1])).acquire())"
         assert subprocess.run([sys.executable, "-c", code, str(tmp_path)], check=False).returncode == 0  # 另一个进程也拿不到
         first.release()
         assert again.acquire()
@@ -187,8 +187,8 @@ def test_webview2_check(monkeypatch, found, expected):
 @pytest.fixture
 def started(home, monkeypatch):
     """运行 main()，用替身代替真实窗口，返回建窗口时的参数。"""
-    monkeypatch.setenv("AGENT_TREE_VIEWER_HOME", str(home / "data"))
-    monkeypatch.setattr(sys, "argv", ["agent-tree-viewer"])
+    monkeypatch.setenv("CLAUDE_SUBAGENT_TREE_HOME", str(home / "data"))
+    monkeypatch.setattr(sys, "argv", ["claude-subagent-tree"])
     monkeypatch.setattr(app, "watch", lambda *_: None)
     calls = {}
 
@@ -230,11 +230,12 @@ def test_main_opens_with_saved_size(started, home, monkeypatch, alerts):
     running.release()
 
 
-def test_data_folder_from_the_old_name(tmp_path, monkeypatch):
-    """0.1.0 叫 Agent Talk Viewer：它的数据文件夹改成新名字；旧版还开着时先沿用，关掉后再改。"""
-    monkeypatch.delenv("AGENT_TREE_VIEWER_HOME", raising=False)
+@pytest.mark.parametrize("name", ["AgentTalkViewer", "AgentTreeViewer"])
+def test_data_folder_from_the_old_name(tmp_path, monkeypatch, name):
+    """0.1.0 叫 Agent Talk Viewer，0.1.1 叫 Agent Tree Viewer：它们的数据文件夹改成新名字；旧版还开着时先沿用，关掉后再改。"""
+    monkeypatch.delenv("CLAUDE_SUBAGENT_TREE_HOME", raising=False)
     monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
-    old, new = tmp_path / "AgentTalkViewer", tmp_path / "AgentTreeViewer"
+    old, new = tmp_path / name, tmp_path / "ClaudeSubagentTree"
     assert app.data_dir() == new and not new.exists()
     old.mkdir()
     with (old / "app.log").open("w"):  # 旧版运行时一直开着日志
@@ -257,6 +258,8 @@ def test_dialog_follows_system_language(monkeypatch):
 
 def test_self_check_reports_ui_files(tmp_path):
     report = tmp_path / "report.json"
-    env = {**os.environ, "AGENT_TREE_VIEWER_HOME": str(tmp_path / "data")}
-    subprocess.run([sys.executable, "-m", "agent_tree_viewer", "--self-check", str(report)], env=env, check=True, timeout=60)
-    assert "index.html" in runner.read_json(report)["ui"] and not (tmp_path / "data").exists()
+    env = {**os.environ, "CLAUDE_SUBAGENT_TREE_HOME": str(tmp_path / "data")}
+    subprocess.run([sys.executable, "-m", "claude_subagent_tree", "--self-check", str(report)], env=env, check=True, timeout=60)
+    data = runner.read_json(report)
+    assert "index.html" in data["ui"] and not (tmp_path / "data").exists()
+    assert data["page"] != "", "界面没有启动，窗口是空白的"  # None 表示这台电脑没有 WebView2

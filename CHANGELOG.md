@@ -4,6 +4,23 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.2.0] - 2026-12-31
+
+### Changed
+
+- Renamed from Agent Tree Viewer to Claude Subagent Tree. The program, the package, the data folder (`%LOCALAPPDATA%\ClaudeSubagentTree`) and the `CLAUDE_SUBAGENT_TREE_HOME` variable use the new name. Settings and reading positions from 0.1.0 and 0.1.1 are moved to the new folder on the first start, and the installer removes the earlier program files and shortcuts.
+- The first start scans all session records once more, because the index now includes token usage.
+
+### Added
+
+- Token usage page for all projects or one of them, and a tab in each session that lists the main session and every subagent: daily usage, usage by model and by reasoning effort, cache hit rate and findings.
+- Model and reasoning effort above every reply from GPT and Gemini, and their calls, models, effort, time and tokens on the token usage pages.
+- Previous and next prompt buttons above a conversation (Alt+Up, Alt+Down), and a colored strip on the right that shows the whole conversation and jumps to any part of it. Hovering over a prompt there shows how it and its reply begin.
+- The model and reasoning effort of a subagent stay visible at the top of its conversation, and are shown wherever it was started.
+- Hooks: every hook run is listed among the steps with its event and duration. Open it to see the command, its output and the text it added to the conversation. Exported transcripts include them.
+- "Rules & memory" page in the sidebar and tab in each session: `CLAUDE.md`, `.claude/rules`, `AGENTS.md`, `GEMINI.md` and memory files, for all projects and for each one, with preview and Show in File Explorer.
+- Calls that a running subagent has not finished yet are marked as running.
+
 ## [0.1.1] - 2026-12-31
 
 ### Changed

@@ -16,10 +16,10 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
 
-from agent_tree_viewer import __version__, runner, sessions  # noqa: E402
+from claude_subagent_tree import __version__, runner, sessions  # noqa: E402
 
-UI = ROOT / "src" / "agent_tree_viewer" / "ui"
-FILES = ("AgentTreeViewer.exe", "LICENSE", "README.md", "README.zh-CN.md", "THIRD-PARTY-NOTICES.txt")
+UI = ROOT / "src" / "claude_subagent_tree" / "ui"
+FILES = ("ClaudeSubagentTree.exe", "LICENSE", "README.md", "README.zh-CN.md", "THIRD-PARTY-NOTICES.txt")
 
 
 class CheckFailed(Exception):
@@ -27,7 +27,7 @@ class CheckFailed(Exception):
 
 
 def _run(argv: list[str], tmp: Path) -> None:
-    env = {**os.environ, "AGENT_TREE_VIEWER_HOME": str(tmp / "home")}  # 不碰本机正在使用的数据目录
+    env = {**os.environ, "CLAUDE_SUBAGENT_TREE_HOME": str(tmp / "home")}  # 不碰本机正在使用的数据目录
     try:
         code = subprocess.run(argv, cwd=tmp, env=env, stdin=subprocess.DEVNULL, timeout=120, check=False,
                               creationflags=subprocess.CREATE_NO_WINDOW).returncode
@@ -38,7 +38,7 @@ def _run(argv: list[str], tmp: Path) -> None:
 
 
 def check_start(command: list[str], tmp: Path) -> None:
-    """程序能载入全部模块和窗口组件，界面文件与源码一致。"""
+    """程序能载入全部模块和窗口组件，界面文件与源码一致，界面能启动。"""
     report = tmp / "report.json"
     _run([*command, "--self-check", str(report)], tmp)
     data = runner.read_json(report)
@@ -47,6 +47,10 @@ def check_start(command: list[str], tmp: Path) -> None:
     expected = {p.relative_to(UI).as_posix() for p in UI.rglob("*") if p.is_file()}
     if lost := expected - set(data.get("ui") or []):
         raise CheckFailed("缺少界面文件：" + "、".join(sorted(lost)))
+    if data.get("page") is None:
+        print("没有 WebView2，跳过界面检查")
+    elif not data["page"]:
+        raise CheckFailed("界面没有启动，窗口是空白的")
 
 
 def check_job(command: list[str], tmp: Path) -> None:
@@ -85,7 +89,7 @@ def check(app: Path) -> None:
     if lost := [name for name in FILES if not (app / name).is_file() or not (app / name).stat().st_size]:
         raise CheckFailed("缺少文件：" + "、".join(lost))
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
-        command = [str(app / "AgentTreeViewer.exe")]
+        command = [str(app / "ClaudeSubagentTree.exe")]
         check_start(command, Path(tmp))
         check_job(command, Path(tmp))
         check_scan(command, Path(tmp))
@@ -98,7 +102,7 @@ def main(target: Path) -> None:
         return
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
         shutil.unpack_archive(target, tmp)
-        check(Path(tmp) / "AgentTreeViewer")
+        check(Path(tmp) / "ClaudeSubagentTree")
 
 
 if __name__ == "__main__":

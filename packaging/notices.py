@@ -19,7 +19,7 @@ from packaging.requirements import Requirement
 
 NAME = "THIRD-PARTY-NOTICES.txt"
 LICENSES = Path(__file__).resolve().parent / "licenses"
-APP = "agent-tree-viewer"
+APP = "claude-subagent-tree"
 # 不是 Python 包、但会打包进去的组件，以及许可文本从哪里取
 COMPONENTS = {
     "Microsoft.Web.WebView2": "NuGet 包 Microsoft.Web.WebView2 里的 LICENSE.txt",
@@ -27,6 +27,7 @@ COMPONENTS = {
     "libffi": "libffi 源码里的 LICENSE",
     "expat": "expat 源码里的 COPYING",
     "zlib": "zlib 源码里的 LICENSE",
+    "zstd": "zstd 源码里的 LICENSE",
     "mpdecimal": "CPython 源码 Doc/license.rst 的 libmpdec 一节",
 }
 _LICENSE_FILE = re.compile(r"^(licen[cs]e|copying|notice|authors)", re.IGNORECASE)
@@ -107,7 +108,7 @@ def build(sources: list[str], *, folder: Path = LICENSES, python: Path | None = 
     if missing:
         raise MissingLicense("缺少第三方许可：\n  " + "\n  ".join(missing))
     line = "=" * 78
-    head = "Agent Tree Viewer includes the third-party software listed below. Each part is covered by its own license.\n"
+    head = "Claude Subagent Tree includes the third-party software listed below. Each part is covered by its own license.\n"
     return head + "".join(f"\n{line}\n{title}\n{line}\n\n" + "\n\n".join(texts) + "\n" for title, texts in sections)
 
 

@@ -10,9 +10,9 @@ from datetime import UTC, datetime
 import pytest
 from test_core import core_for, line, use
 
-from agent_tree_viewer import files, sessions
-from agent_tree_viewer.core import Core, epoch
-from agent_tree_viewer.sessions import SessionIndex
+from claude_subagent_tree import files, sessions
+from claude_subagent_tree.core import Core, epoch
+from claude_subagent_tree.sessions import SessionIndex
 
 
 def text(value):
@@ -378,7 +378,7 @@ def test_first_scan_shows_recent_sessions_early(home, monkeypatch):
             os.utime(f, (1000 + n, 1000 + n))
         os.utime(home / "claude" / "projects" / "p" / f"n{n}.jsonl", (1000 + n, 1000 + n))
     clock = iter(range(0, 1000, 2))
-    monkeypatch.setattr("agent_tree_viewer.sessions.time.monotonic", lambda: next(clock))
+    monkeypatch.setattr("claude_subagent_tree.sessions.time.monotonic", lambda: next(clock))
     index, seen = SessionIndex(root=home / "claude" / "projects"), []
     index.refresh(tick=lambda: seen.append(len(index.files)))
     assert seen == [1, 2, 6, 6, 6, 6] and index.ready  # 主会话读完时，子代理也都登记上了
@@ -447,7 +447,7 @@ def test_large_results_are_packed():
     import base64
     import zlib
 
-    from agent_tree_viewer.main import pack
+    from claude_subagent_tree.main import pack
 
     small, large = {"a": "短"}, {"a": "长" * 100_000}
     assert pack(small) is small
@@ -495,7 +495,7 @@ def test_one_malformed_line_does_not_stop_reading(home, broken):
 
 
 def test_drive_root_has_a_name():
-    from agent_tree_viewer.core import folder_name
+    from claude_subagent_tree.core import folder_name
 
     assert [folder_name(p) for p in ("E:\\", "E:\\a\\b\\", None)] == ["E:\\", "b", "?"]
 
@@ -556,3 +556,40 @@ def test_search_keeps_every_kind_of_match(home):
     assert found["more"]
     assert sum(h["who"] == "user" for h in found["hits"]) == 1
     assert sum("agent" in h for h in found["hits"]) == 12
+
+
+def hook(at, kind, event, use_id, uid, **info):
+    return json.dumps({"attachment": {"type": kind, "hookName": event, "toolUseID": use_id, "hookEvent": event.partition(":")[0], **info},
+                       "type": "attachment", "uuid": uid, "timestamp": f"2026-01-01T00:{at}Z"}, ensure_ascii=False, separators=(",", ":"))
+
+
+def test_hooks_are_listed_with_their_output(home, team):
+    """每次 hook 列成一步，点开能看到命令和输出；加进对话的内容归到同一次；桌面端自己的内部回调不列。"""
+    path = team / "agent-a1.jsonl"
+    context = json.dumps({"hookSpecificOutput": {"hookEventName": "PostToolUse", "additionalContext": "请用中文"}}, ensure_ascii=False)
+    stop = {"type": "system", "subtype": "stop_hook_summary", "timestamp": "2026-01-01T00:00:50Z", "hookErrors": [], "hookAdditionalContext": [], "stopReason": ""}
+    with path.open("a", encoding="utf-8") as fh:
+        fh.write("\n".join([
+            hook("00:30", "hook_success", "PostToolUse:Bash", "u1", "h1", command="remind.ps1", stdout=context, stderr="", exitCode=0, durationMs=250),
+            hook("00:30", "hook_additional_context", "PostToolUse:Bash", "u1", "h2", content=["请用中文"]),
+            hook("00:31", "hook_success", "SubagentStart:x", "u2", "h3", command="start.ps1", stdout="好", exitCode=0),
+            hook("00:31", "hook_additional_context", "SubagentStart", "u3", "h4", content=["编号不同，但紧跟在后面"]),
+            hook("00:32", "hook_cancelled", "PostToolBatch", "u4", "h5", command="slow.ps1", timedOut=True, timeoutMs=10000),
+            json.dumps(stop | {"uuid": "s1", "hookInfos": [{"command": "callback"}]}, separators=(",", ":")),
+            json.dumps(stop | {"uuid": "s2", "hookInfos": [{"command": "callback"}, {"command": "check.ps1"}], "hookErrors": ["没有通过"]}, separators=(",", ":")),
+        ]) + "\n")
+    core = core_for(home)
+    hooks = [i for i in core.agent_transcript("sid-9", "a1")["items"] if i["type"] == "hook"]
+    assert [(h["id"], h["name"], h["ok"], h["ms"]) for h in hooks] == [
+        ("h1", "PostToolUse:Bash", True, 250), ("h3", "SubagentStart:x", True, None), ("h5", "PostToolBatch", False, None), ("s2", "Stop", False, None)]
+    steps = [core.agent_step("sid-9", "a1", h["id"]) for h in hooks]
+    assert [s["input"] for s in steps] == ["remind.ps1", "start.ps1", "slow.ps1", "check.ps1"]
+    assert [s["output"] for s in steps[:2]] == ["请用中文", "编号不同，但紧跟在后面\n\n好"]
+    assert '"timedOut": true' in steps[2]["output"] and steps[3]["output"] == "没有通过"
+
+
+def test_dispatch_shows_model_and_effort(home, team):
+    meta = team / "agent-a1.meta.json"
+    meta.write_text(json.dumps(json.loads(meta.read_text(encoding="utf-8")) | {"effort": "high"}), encoding="utf-8")
+    entry = next(e for e in core_for(home).timeline("sid-9")["entries"] if e["type"] == "subagent")
+    assert (entry["model"], entry["effort"]) == ("claude-opus-x", "high")

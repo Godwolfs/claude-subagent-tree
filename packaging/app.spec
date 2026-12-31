@@ -3,12 +3,12 @@ import json
 from pathlib import Path
 
 root = Path(SPECPATH).parent
-package = root / "src" / "agent_tree_viewer"
+package = root / "src" / "claude_subagent_tree"
 
 a = Analysis(
     [str(package / "__main__.py")],
     pathex=[str(root / "src")],
-    datas=[(str(package / "ui"), "agent_tree_viewer/ui")],
+    datas=[(str(package / "ui"), "claude_subagent_tree/ui")],
     excludes=["tkinter", "PIL", "numpy", "PyQt5", "PyQt6", "PySide6", "gi", "pytest"],
 )
 # 记下打包进去的文件来自哪里，build.py 据此核对第三方许可
@@ -18,10 +18,10 @@ exe = EXE(
     PYZ(a.pure),
     a.scripts,
     exclude_binaries=True,
-    name="AgentTreeViewer",
+    name="ClaudeSubagentTree",
     icon=str(package / "ui" / "app.ico"),
     version=str(root / "build" / "version_info.txt"),
     console=False,
     upx=False,
 )
-COLLECT(exe, a.binaries, a.datas, name="AgentTreeViewer", upx=False)
+COLLECT(exe, a.binaries, a.datas, name="ClaudeSubagentTree", upx=False)

@@ -6,7 +6,7 @@ const OTHER = { codex: 'agy', agy: 'codex' };
 const I = {
   list: 'M5.500 4h8M5.500 8h8M5.500 12h8M2 4h1M2 8h1M2 12h1', folder: 'M1.5 3.5h4l1.5 2h7.5v7.5h-13z', close: 'M3.5 3.5l9 9M12.5 3.5l-9 9', file: 'M4 1.500h5l3.500 3.500v9.500H4zM9 1.500V5h3.500',
   gear: 'M8 5.500a2.500 2.500 0 1 0 0 5 2.500 2.500 0 0 0 0-5zM8 1.500v2M8 12.500v2M1.500 8h2M12.500 8h2M3.400 3.400l1.400 1.400M11.200 11.200l1.400 1.400M12.600 3.400l-1.400 1.400M4.800 11.200l-1.400 1.400',
-  pen: 'M8 2.500H2.500v11h11V8M6 10l.5-2.500 6-6 2 2-6 6z', up: 'M8 13V3.500M3.500 8L8 3.500 12.500 8', chev: 'M6 3.500L10.500 8 6 12.500', down: 'M8 3v9.500M4 8.500l4 4 4-4',
+  chart: 'M2.500 2v11.500H14M5.500 11V8M8.500 11V4.500M11.500 11V6.500', book: 'M8 4C6.500 3 4.500 2.700 2 3v9.500c2.500-.3 4.500 0 6 1 1.500-1 3.500-1.300 6-1V3c-2.500-.3-4.500 0-6 1zM8 4v9.500', pen: 'M8 2.500H2.500v11h11V8M6 10l.5-2.500 6-6 2 2-6 6z', up: 'M8 13V3.500M3.500 8L8 3.500 12.500 8', chev: 'M6 3.500L10.500 8 6 12.500', down: 'M8 3v9.500M4 8.500l4 4 4-4',
   bars: 'M2.500 3h11v10h-11zM6.500 3v10', barsR: 'M2.500 3h11v10h-11zM9.500 3v10', tune: 'M2.500 4.500h11M4.500 8h7M6.500 11.500h3', check: 'M3.500 8.500l3 3 6-7', eye: 'M1.500 8S4 3.500 8 3.500 14.500 8 14.500 8 12 12.500 8 12.500 1.500 8 1.500 8zM8 6.200a1.800 1.800 0 1 0 0 3.600 1.800 1.800 0 0 0 0-3.600z',
   out: 'M6.500 3.500h-4v10h10v-4M9.500 2.500h4v4M13.500 2.500L7.500 8.500', save: 'M8 2v8M4.500 6.800L8 10.300l3.500-3.500M2.500 11v2.500h11V11', copy: 'M5.500 5.500h8v8h-8zM10.500 5.500v-3h-8v8h3',
 };
@@ -200,13 +200,14 @@ function fileRow(f, simple) {
   if (f.at) r.append(el('span', 'tag', clock(f.at)));
   if (!simple) r.append(actions(f.path, f.exists)); return r;
 }
+const showBtn = path => { const b = btn('', () => reveal(path), 'showin', path); b.append(icon(I.folder), t('explorer')); return b; };
 // 回复下方的文件卡
 function fileCard(list, title, key) {
   const card = el('div', 'fcard'), max = 6, head = el('div', 'fhead', title); card.append(head);
   const rows = list.map(f => {
     const r = btn('', () => f.exists ? openFile(f.path) : reveal(f.path), 'fline' + (f.exists ? '' : ' gone'), f.path);
-    const d = el('span', 'p', dirOf(f.path)); r.append(icon(I.file), el('span', 'nm', f.name), d, el('span', 'tag', f.exists || f.kind === 'delete' ? t('k_' + f.kind) : t('gone')));
-    const w = el('div', 'fwrap'); w.append(r); if (f.exists) w.append(iconBtn(I.out, t('openFile'), () => openApp(f.path))); w.append(iconBtn(I.folder, t('reveal'), () => reveal(f.path))); return w;
+    const d = el('span', 'p', f.where ?? dirOf(f.path)); r.append(icon(I.file), el('span', 'nm', f.name), d, el('span', 'tag', f.exists || f.kind === 'delete' ? t('k_' + f.kind) : t('gone')));
+    const w = el('div', 'fwrap'); w.append(r); if (f.exists) w.append(iconBtn(I.out, t('openFile'), () => openApp(f.path))); w.append(f.where === undefined ? iconBtn(I.folder, t('reveal'), () => reveal(f.path)) : showBtn(f.path)); return w;
   });
   const cut = rows.length > max && !S.open.has(key); card.append(...(cut ? rows.slice(0, max) : rows));
   if (cut) { const m = btn(`+${rows.length - max}`, () => { S.open.add(key); m.replaceWith(...rows.slice(max)); }, 'fmore'); card.append(m); }
@@ -310,10 +311,28 @@ function onSearch() {
 
 // ---------------- 讨论 ----------------
 function showNew() {
-  leave(); ++S.token; S.loading = false; S.disc = null; S.agent = null; $('crumbs').hidden = $('live').hidden = true; S.data = null; S.files = null; S.rev = null; C.conv = 'new'; C.cwd = null; $('head').hidden = true; $('composer').hidden = false;
+  leave(); markPage(''); ++S.token; S.loading = false; S.disc = null; S.agent = null; $('crumbs').hidden = $('live').hidden = true; S.data = null; S.files = S.ruleset = S.usage = null; S.rev = null; C.conv = 'new'; C.cwd = null; $('head').hidden = true; $('composer').hidden = false;
   const h = el('div', 'hint hello'), img = el('img'), none = S.over?.ready && !S.over.discussions.some(FILTERS.all); img.src = 'logo.png'; img.alt = ''; h.append(img, el('h2', '', t('hello')), el('p', '', t(none ? 'none' : 'helloSub')));
   if (none) h.append(el('p', 'where', t('looking', { dir: ABOUT.claude })));
   $('body').className = ''; views(); put(h); if (!$('search').value.trim()) drawList(); drawComposer(); onScroll();
+}
+function markPage(page) { S.page = page; for (const k of ['rules', 'usage']) $(k).classList.toggle('on', page === k); $('utip').hidden = true; } // 不属于某场讨论的整页
+// 规则与记忆：各级 CLAUDE.md 等规则文件和记忆文件，点名称预览，点右边的按钮在资源管理器中定位。
+// 左侧的入口列出所有项目；会话里的页签只列这个项目的和全局的
+async function showRules() {
+  if (S.page !== 'rules') { showNew(); markPage('rules'); $('composer').hidden = true; put(el('div', 'hint', t('loading'))); }
+  const token = S.token, r = await call('rules'); if (token !== S.token || S.page !== 'rules') return;
+  const top = $('scroll').scrollTop; drawRules(r, showRules); $('scroll').scrollTop = top;
+}
+function drawRules(r, again) {
+  const bar = el('div', 'bar'); bar.append(el('span', '', t('rulesTip')), el('i', 'gap'), btn(t('refresh'), again, 'linkish')); views(bar);
+  const where = (f, root) => { const dir = dirOf(f.path); return root && (dir + '\\').toLowerCase().startsWith(root.toLowerCase() + '\\') ? dir.slice(root.length + 1) : dir; }; // 项目里的只写相对位置，长路径才不会被截掉
+  const out = r.groups.filter(g => g.rules.length || g.memory.length).map(g => {
+    const box = el('section', 'rules'), head = el('h2', '', g.title || t('allProjects')); if (g.path) head.append(btn(g.path, () => reveal(g.path), 'linkish', t('reveal'))); box.append(head);
+    for (const k of ['rules', 'memory']) if (g[k].length) box.append(fileCard(g[k].map(f => ({ ...f, where: where(f, g.path) })), `${t(k === 'rules' ? 'ruleFiles' : 'memoryFiles')} · ${g[k].length}`, `rules:${g.path || g.title || ''}:${k}`));
+    return box;
+  });
+  if (r.partial) out.push(el('div', 'none', t('rulesPartial'))); put(...(out.length ? out : [el('div', 'hint', t('noRules'))]));
 }
 let picking = 0; // 正在打开讨论时不自动刷新，否则会丢掉要跳到的位置
 async function select(id, entry, refresh, query, agent) {
@@ -325,12 +344,12 @@ async function pick(id, entry, refresh, query, agent) {
   const changed = id !== S.disc, was = PLACES.get(id);
   if (!changed && S.loading && !refresh && !entry && !agent) return; // 双击时第二下不再处理
   const token = ++S.token; if (!refresh) CSS.highlights.delete('hit');
-  if (changed) leave();
+  if (changed) leave(); markPage('');
   S.disc = id;
   if (changed) Object.assign(S, { agent: null, back: [], open: new Set(), brief: P.brief, only: '', find: '', state: '', seen: '', unfold: true, fileFind: '', trace: null, traces: new Map() }, was);
   else if (!refresh) { S.agent = null; S.trace = null; S.back = []; }
   if (entry) { S.tab = 'chat'; S.only = ''; S.brief = false; S.agent = null; S.back = []; } if (agent) { S.tab = 'agents'; S.agent = S.seen = agent; S.trace = null; S.back = []; }
-  if (changed) { S.data = null; S.files = null; S.team = null; S.nodes.clear(); C.conv = 'auto'; C.cwd = null; views(); put(el('div', 'hint', t('loading'))); if (!$('search').value.trim()) drawList(); }
+  if (changed) { S.data = null; S.files = S.ruleset = S.usage = null; S.team = null; S.nodes.clear(); C.conv = 'auto'; C.cwd = null; views(); put(el('div', 'hint', t('loading'))); if (!$('search').value.trim()) drawList(); }
   const about = S.over?.discussions.find(d => d.id === id), rev = about?.rev; let data;
   if (changed) { // 读取期间上一场讨论的按钮不能再用
     S.loading = true; $('crumbs').hidden = $('live').hidden = true; $('tabs').replaceChildren(); $('meta').replaceChildren(); $('title').textContent = $('title').title = about?.title || ''; $('head').hidden = !about;
@@ -339,9 +358,9 @@ async function pick(id, entry, refresh, query, agent) {
   if (token !== S.token) return;
   if (data.missing) return showNew();
   if (refresh && !changed) { // 新内容取到之后再替换，不闪“正在读取”
-    const tab = S.tab, team = tab === 'agents' ? (await call('subagents', id)).agents : null, list = tab === 'files' ? await call('discussion_files', id) : null;
+    const tab = S.tab, team = tab === 'agents' ? (await call('subagents', id)).agents : null, list = tab === 'files' ? await call('discussion_files', id) : null, used = tab === 'usage' ? await call('usage', id) : null;
     if (token !== S.token) return;
-    S.team = team || (S.tab === 'agents' ? S.team : null); S.files = list;
+    S.team = team || (S.tab === 'agents' ? S.team : null); S.files = list; S.usage = used;
   }
   S.data = data; S.rev = rev;
   if (!tabsOf(data).includes(S.tab)) S.tab = 'chat'; if (changed && !was && !entry && !agent && !data.batches.length && data.info.subs) S.tab = 'agents';
@@ -361,7 +380,7 @@ function jump(id, query) {
 }
 function flash(n) { n.classList.add('flash'); setTimeout(() => n.classList.remove('flash'), 1900); }
 // 没有与 GPT、Gemini 的往来时没有轮次；架构图只有 Claude 会话才有
-const tabsOf = d => ['chat', ...(d.batches.length ? ['rounds'] : []), ...(d.info.kind === 'session' ? ['agents'] : []), 'files'];
+const tabsOf = d => ['chat', ...(d.batches.length ? ['rounds'] : []), ...(d.info.kind === 'session' ? ['agents'] : []), 'files', ...(d.info.kind === 'session' || d.info.kind === 'folder' && d.batches.length ? ['usage'] : []), ...(d.info.kind === 'session' ? ['rules'] : [])];
 function drawHead() {
   const { info } = S.data, meta = []; $('head').hidden = false; $('title').textContent = info.title; $('title').title = info.title;
   if (info.cwd) meta.push(btn(info.cwd, () => reveal(info.cwd), 'linkish', t('reveal')));
@@ -401,7 +420,7 @@ function leave() { closeFind(); remember(); settle(null); VIEW = null; keepPlace
 // 滚到记下的位置，pos.end 表示滚到末尾。条目显示出来后高度才确定，所以在短时间内反复校正；用户一操作就停止
 function settle(pos) {
   clearTimeout(settling); settling = 0; if (!pos) return;
-  const s = $('scroll'), n = !pos.end && pos.id && $('body').querySelector(`[data-id="${CSS.escape(pos.id)}"]`);
+  const s = $('scroll'), n = !pos.end && pos.node || !pos.end && pos.id && $('body').querySelector(`[data-id="${CSS.escape(pos.id)}"]`);
   if (!n && !pos.end) { s.scrollTop = pos.top || 0; return; }
   let left = 12;
   const fix = () => {
@@ -431,15 +450,21 @@ async function drawBody(goal) {
   remember(); settle(null); VIEW = null;
   const key = viewKey(), box = $('body'), scroll = $('scroll'), token = S.token, tab = S.tab, pos = POS[key], here = [S.disc, tab, S.agent].join('|'), back = DRAWN.startsWith(here) ? focusMark(box) : () => {};
   goal ||= pos ? { ids: [pos.id], y: pos.y, top: pos.top } : { ids: [] };
-  box.className = tab === 'rounds' ? 'wide' : tab === 'agents' && !S.agent ? 'tree' : ''; drawCrumbs(); $('composer').hidden = tab === 'agents' || tab === 'files'; grow();
+  box.className = tab === 'usage' ? 'stats' : tab === 'rounds' ? 'wide' : tab === 'agents' && !S.agent ? 'tree' : ''; drawCrumbs(); $('composer').hidden = ['agents', 'files', 'rules', 'usage'].includes(tab); grow();
   if (tab !== 'chat' && !(tab === 'agents' && S.agent)) views();
   if (tab === 'agents') { if (await drawAgents(box, goal) === false || key !== viewKey()) return; }
   else if (tab === 'files') {
     if (!S.files) { put(el('div', 'hint', t('loading'))); const f = await call('discussion_files', S.disc); if (token !== S.token || S.tab !== tab) return; S.files = f; }
     drawFiles(box);
+  } else if (tab === 'usage') {
+    if (!S.usage) { put(el('div', 'hint', t('loading'))); const r = await call('usage', S.disc); if (token !== S.token || S.tab !== tab) return; S.usage = r; }
+    drawTalkUsage();
+  } else if (tab === 'rules') { // 先列这个项目的，再列全局的
+    if (!S.ruleset) { put(el('div', 'hint', t('loading'))); const r = await call('rules', S.disc); if (token !== S.token || S.tab !== tab) return; r.groups.push(r.groups.shift()); S.ruleset = r; }
+    drawRules(S.ruleset, () => { S.ruleset = null; drawBody(); });
   } else (tab === 'chat' ? drawChat : drawRounds)(box, goal);
   if (goal.end) toEnd(); else if (!goal.all) { scroll.scrollTop = 0; settle({ id: goal.found, y: goal.y || 0, top: goal.top }); if (tab === 'agents') scroll.scrollLeft = pos?.left || 0; }
-  VIEW = key; back(); onScroll(); drawLive(); refind(here + key !== DRAWN); DRAWN = here + key; $('toc').hidden = asked().length < 2;
+  VIEW = key; back(); onScroll(); drawLive(); refind(here + key !== DRAWN); DRAWN = here + key; $('toc').hidden = asked().length < 2; drawGuide();
 }
 function roundHead(b, i) {
   const r = el('div', 'round'), jobs = S.data.entries.filter(e => e.type === 'request' && e.batch === i).map(e => e.job);
@@ -500,7 +525,7 @@ function cached(e, inCol) {
 }
 // 分批插入，条目很多时界面不会卡住
 let mountNo = 0, pending = 0; // pending 是还没放进页面的条目数
-function put(...nodes) { mountNo++; pending = 0; SHOWN = []; $('body').replaceChildren(...nodes); }
+function put(...nodes) { mountNo++; pending = 0; SHOWN = []; $('body').replaceChildren(...nodes); drawGuide(); }
 let SHOWN = [], putRest = () => {}; // 这一页的全部条目；putRest 把还没放进页面的立即放进去
 function mount(box, nodes, goal) {
   const no = ++mountNo, at = new Map(); SHOWN = nodes;
@@ -530,7 +555,11 @@ function fold(node, key, height) {
 function who(cls, name, ...extra) { const w = el('div', 'who c-' + cls); w.append(el('i', 'dot'), el('b', '', name), ...extra.filter(Boolean)); return w; }
 const tag = (text, cls, tip) => { const s = el('span', cls, text); if (tip) s.title = tip; return s; };
 const jobName = j => S.data.info.kind === 'chat' ? NAME[j.agent] : `${NAME[j.agent]} #${j.number}`;
+// GPT 或 Gemini 这次调用用的模型和思考强度
+function jobPower(j) { if (!j.model && !j.effort) return null; const n = el('span', 'power'); for (const [k, v] of [['modelName', j.model], ['effortName', j.effort]]) if (v) { const c = el('span', '', t(k) + ' '); c.append(el('b', '', v)); n.append(c); } return n; }
 const modelName = m => m && !/^</.test(m) ? tag(m) : null;
+// 子代理用的模型和思考强度；记录里没有写明强度时只显示模型
+const power = a => [a?.model && t('modelIs', { m: a.model.replace(/^claude-/, '') }), a?.effort && t('effortIs', { e: a.effort })].filter(Boolean).join(' · ');
 
 function entryNode(e, inCol, steps) {
   const n = el('article', 'item ' + e.type); n.dataset.id = e.id; n.dataset.cwd = e.job?.cwd || e.cwd || S.data.info.cwd || '';
@@ -546,7 +575,7 @@ function entryNode(e, inCol, steps) {
     const show = async () => { const r = await call('subagent', S.disc, e.id.slice(2)), m = Markdown.render(r.text || t('noReply')); reply.replaceChildren(more(t('output'), true, () => { S.open.delete(key); lazy(); }), m); linkPaths(m, e.cwd || S.data?.info.cwd); };
     const lazy = () => reply.replaceChildren(more(t('output'), false, () => { S.open.add(key); show(); }));
     if (!e.handed) { S.open.has(key) ? show() : lazy(); card.append(reply); } if (e.agent) card.append(btn(t('openAgent') + ' →', () => openAgent(e.agent), 'more'));
-    n.dataset.agent = e.agent || ''; n.append(who('claude', `Claude → ${t('subGeneric')} · ${e.title}`, modelName(e.model), time, spin()), card); if (e.made?.length) n.append(subFiles(e));
+    n.dataset.agent = e.agent || ''; n.append(who('claude', `Claude → ${t('subGeneric')} · ${e.title}`, power(e) && tag(power(e)), time, spin()), card); if (e.made?.length) n.append(subFiles(e));
   } else if (SUBS.includes(e.type)) n.append(...passedNodes(e, 'Claude', e.title, e.id, time, inCol));
   else if (e.type === 'request') {
     const j = e.job, follow = j.round > 1 && S.data.info.kind !== 'chat' && tag(t('turn', { n: j.round - 1 })), text = fold(Markdown.render(e.text), e.id, inCol ? 96 : 170);
@@ -594,7 +623,7 @@ function structNode(v, depth = 0) {
 }
 function replyNodes(e, inCol, time, steps = stepsNode(e)) {
   const j = e.job, running = j.status === 'running', out = [], other = OTHER[j.agent];
-  out.push(who(j.agent, jobName(j), modelName(j.model), j.status === 'completed' ? null : tag(t('st_' + j.status), 'st-' + j.status), running ? null : time), steps);
+  out.push(who(j.agent, jobName(j), jobPower(j), j.status === 'completed' ? null : tag(t('st_' + j.status), 'st-' + j.status), running ? null : time), steps);
   if (j.error && j.status !== 'completed') out.push(el('div', 'err', j.error));
   const [text, tail] = splitJson(e.text, e.structured != null), data = e.structured ?? tail;
   if (text) out.push(running ? Markdown.render(text) : fold(Markdown.render(text), e.id, inCol ? 620 : 640));
@@ -622,6 +651,7 @@ const VERBS = { read: /^(read|read_file|view_file|notebookread)$/i, edit: /^(edi
 // 命令去掉外层的 shell，路径只留文件名：它们的开头都一样，放在前面会把有用的部分挤出一行。完整内容在提示和展开后的内容里
 function stepLabel(it) {
   if (it.type === 'reasoning') return [t('reasoning'), it.text.slice(0, 160)];
+  if (it.type === 'hook') return ['Hook', it.name + (it.ms ? ` · ${(it.ms / 1000).toFixed(1)}s` : '')];
   if (it.type === 'file') return [t('k_' + (it.kind || 'update')), base(it.path)];
   if (it.type === 'command') { const m = it.title.match(/^(?:"(?:[^"\n]*[\\/])?(?:pwsh|powershell|bash|cmd|sh)(?:\.exe)?"|(?:[A-Za-z]:[^"\n]*?[\\/]|\S*[\\/])?(?:pwsh|powershell|bash|cmd|sh)(?:\.exe)?)\s+(?:-NoProfile\s+)?(?:-Command|-lc|-c|\/c)\s+(["']?)([\s\S]*)\1$/i); return [t('v_run'), (m ? m[2] : it.title).trim(), true]; }
   const [, name, rest = ''] = it.title.match(/^(\S+)(?:\s+([\s\S]*))?$/) || [, it.title], verb = Object.keys(VERBS).find(k => VERBS[k].test(name));
@@ -633,7 +663,7 @@ function stepNode(it, load, key) {
   if (it.type === 'message') { const m = Markdown.render(it.text); m.classList.add('step'); return m; }
   const x = el('details', 'step' + (it.ok === false ? ' bad' : ''));
   const [verb, what, code] = stepLabel(it), head = el('summary'); head.append(el('b', '', verb), el('span', code ? 'code' : '', what), icon(I.chev)); head.title = (it.path || it.title || '').slice(0, 1000); x.append(head);
-  if (it.ok === false) head.insertBefore(tag(t('failed'), 'failed', t('failedTip')), head.lastChild);
+  if (it.ok === false) head.insertBefore(tag(t('failed'), 'failed', t('failedTip')), head.lastChild); if (it.busy) { head.prepend(spin()); head.querySelector('b').textContent = t('nowRunning'); }
   const fill = v => {
     if (v.input) x.append(el('div', 'toggle', t('input')), el('pre', '', v.input)); if (v.output) x.append(el('div', 'toggle', t('output')), el('pre', '', v.output));
     if (v.cut && load) x.append(btn(t('fullOut'), () => get(true), 'toggle'));
@@ -671,10 +701,10 @@ function newGroup(load, agent, first) {
   };
   const draw = () => {
     const back = focusMark(box); if (list.length === 1) { fit(box, nodes()); return back(); }
-    const think = list.filter(x => x.type === 'reasoning').length, bad = list.filter(x => x.ok === false).length, open = S.open.has(key);
-    const label = [list.length > think && t('stepsOf', { n: list.length - think }), think && t('thinksOf', { n: think })].filter(Boolean).join(LANG ? ', ' : '，');
+    const think = list.filter(x => x.type === 'reasoning').length, hooks = list.filter(x => x.type === 'hook').length, calls = list.length - think - hooks, busy = list.filter(x => x.busy).length, bad = list.filter(x => x.ok === false).length, open = S.open.has(key);
+    const label = [busy && t('busyN', { n: busy }), calls && t('stepsOf', { n: calls }), think && t('thinksOf', { n: think }), hooks && t('hooksOf', { n: hooks })].filter(Boolean).join(LANG ? ', ' : '，');
     const b = more(label, open, () => { open ? S.open.delete(key) : S.open.add(key); draw(); });
-    if (bad) b.insertBefore(tag(t('failedN', { n: bad }), 'failed', t('failedTip')), b.lastChild);
+    if (bad) b.insertBefore(tag(t('failedN', { n: bad }), 'failed', t('failedTip')), b.lastChild); if (busy) b.prepend(spin());
     fit(box, [b, ...(open ? nodes() : [])]); back();
   };
   box.dataset.id = 'p:' + first;
@@ -747,6 +777,9 @@ function drawCrumbs() {
   const from = S.back.at(-1), where = from ? from.agent ? (LANG ? nameOf(from.agent) : `“${nameOf(from.agent)}”`) : t(from.tab) : t('agents');
   const back = btn('← ' + t('backTo', { where }), goBack, 'back', 'Alt+←'), chain = S.agent === 'main' ? [] : [{ id: 'main', title: t('main') }, ...(S.trace?.chain || [])];
   redo(bar, back, ...chain.flatMap(c => [btn(c.title || c.id, () => openAgent(c.id), 'crumb', c.title), el('i', '', '›')]), el('b', '', nameOf(S.agent)));
+  const a = S.agent !== 'main' && (S.trace?.info || S.team?.find(x => x.id === S.agent)); if (a?.model || a?.effort) {
+    const box = el('span', 'power'); for (const [k, v] of [['modelName', a.model?.replace(/^claude-/, '')], ['effortName', a.effort]]) if (v) { const c = el('span', '', t(k) + ' '); c.append(el('b', '', v)); box.append(c); } bar.append(box);
+  }
 }
 async function drawAgents(box, goal) {
   const disc = S.disc, agent = S.agent, live = () => S.disc === disc && S.agent === agent && S.tab === 'agents';
@@ -894,7 +927,7 @@ function drawTrace(box, goal) {
   const a = r.info, titles = new Map(S.team.map(x => [x.id, x.title]));
   const tools = el('div', 'bar');
   tools.append(segment([['all', t('allSteps')], ['talk', t('onlyTalk')], ['split', t('split')]], S.show, v => { S.show = v; refilter(); }, { split: t('splitTip') }));
-  const about = main ? [] : [a.orphan ? t('orphan') : t('level', { n: a.level + 1 }), a.kind, a.model, a.effort, duration(a), clock(a.created), t('st_' + a.status)];
+  const about = main ? [] : [a.orphan ? t('orphan') : t('level', { n: a.level + 1 }), a.kind, duration(a), clock(a.created), t('st_' + a.status)];
   if (r.blank && S.show === 'all') about.push(t('blank', { n: r.blank }));
   tools.append(el('i', 'gap')); if (!main && a.use_id && !a.orphan) tools.append(btn(t('toOrigin'), () => openAgent(a.parent || 'main', a.use_id), 'linkish'));
   tools.append(btn(t('record'), () => reveal(r.path), 'linkish', r.path), btn(t('refresh'), () => refreshTrace(true), 'linkish')); views(tools);
@@ -908,12 +941,12 @@ function drawTrace(box, goal) {
   items.forEach(it => {
     const key = `${agent}:${it.id}`;
     if (it.type === 'batch') { const h = el('div', 'round', t('batch', { n: it.n })); if (it.count > 1) h.append(el('small', '', t('together', { n: it.count }))); flush(); out.push(h); return; }
-    if (it.type === 'tool' && !it.agent || it.type === 'reasoning') { // 连续的思考和命令收在一起
+    if (it.type === 'tool' && !it.agent || it.type === 'reasoning' || it.type === 'hook') { // 连续的思考、命令和 hook 收在一起
       if (S.show === 'all') steps.push(it); return;
     }
     flush();
     const child = it.type === 'tool' && S.team.find(x => x.id === it.agent), only = child && S.show === 'split' && reports.get(it.agent)?.length === 1 && reports.get(it.agent)[0];
-    out.push(keepNode(`g:${agent}:=${it.id}`, JSON.stringify([it, only, above, a.title, titles.get(it.agent), child?.level, child?.model]), () => {
+    out.push(keepNode(`g:${agent}:=${it.id}`, JSON.stringify([it, only, above, a.title, titles.get(it.agent), child?.level, power(child)]), () => {
     const n = el('article', 'item'), time = el('time', '', clock(it.at)); n.dataset.cwd = it.cwd || r.cwd || ''; n.dataset.id = it.id;
     if (it.type === 'task') { const b = el('div', 'bubble'); b.append(main ? fold(Markdown.render(it.text), key, 320) : Markdown.render(it.text)); n.classList.add('user'); n.append(who('user', main ? t('user') : `${above} → ${a.title}`, time), b, copyRow(it.text)); }
     else if (it.type === 'note' && (!it.agent || it.agent === a.parent)) { const b = el('div', 'bubble'); b.append(Markdown.render(it.text)); n.classList.add('user'); n.append(who('user', `${above} → ${a.title}`, tag(t('followup')), time), b, copyRow(it.text)); }
@@ -925,10 +958,11 @@ function drawTrace(box, goal) {
       const reply = only ? only.text : it.handed ? '' : it.reply, made = only ? only.made : it.made;
       card.append(fold(Markdown.render(it.prompt || it.title), key, 110)); if (reply) card.append(el('div', 'toggle', t('handed')), fold(Markdown.render(reply), key + ':r', 160));
       card.append(btn(t('openAgent') + ' →', () => openAgent(it.agent), 'more'));
-      n.dataset.agent = it.agent; n.append(who('claude', `${t('gave')} ${titles.get(it.agent) || it.title}`, child && tag(t('level', { n: child.level + 1 })), modelName(child?.model), time, spin()), card); if (made?.length) n.append(subFiles({ id: it.id, made }));
+      n.dataset.agent = it.agent; n.append(who('claude', `${t('gave')} ${titles.get(it.agent) || it.title}`, child && tag(t('level', { n: child.level + 1 })), power(child) && tag(power(child)), time, spin()), card); if (made?.length) n.append(subFiles({ id: it.id, made }));
     }
     return n; }));
   });
+  if (a.status === 'running') steps = steps.map(x => x.type === 'tool' && x.ok === null ? { ...x, busy: true } : x); // 末尾还没有结果的调用正在执行
   flush(); mount(box, out, goal);
 }
 function copyRow(text) { const row = el('div', 'acts tools'); row.append(btn(t('copyMsg'), () => copyText(text))); return row; }
@@ -1043,7 +1077,7 @@ function goHit(h) {
   const fix = () => { if (h.range.startContainer.isConnected) into(s); settling = --left > 0 ? setTimeout(fix, 40) : 0; }; fix(); remember(true); // 立即记下位置，这时来了新内容也停在这里
 }
 function openFind() {
-  if (!S.data) return $('search').focus();
+  if (!S.data || ['rules', 'usage'].includes(S.tab)) return $('search').focus();
   const own = S.tab === 'agents' && !S.agent ? TREE?.input : S.tab === 'files' ? $('body').querySelector('.treefind') : null; if (own) { own.focus(); own.select(); return; } // 这两页有自己的筛选框
   const box = $('finder'), input = $('findText'), picked = getSelection().toString().trim(); box.hidden = false;
   if (picked && picked.length < 100 && !picked.includes('\n')) input.value = picked; input.focus(); input.select(); refind(true);
@@ -1051,7 +1085,7 @@ function openFind() {
 function closeFind() { if ($('finder').hidden) return; $('finder').hidden = true; Object.assign(F, { hits: [], at: -1 }); CSS.highlights.delete('hit'); CSS.highlights.delete('now'); }
 // 重新查找；fresh 为 false 时（自动刷新）仍停在原来那一处
 function refind(fresh) {
-  if ($('finder').hidden) return; if (S.tab === 'files' || S.tab === 'agents' && !S.agent) return closeFind();
+  if ($('finder').hidden) return; if (S.tab === 'files' || ['rules', 'usage'].includes(S.tab) || S.tab === 'agents' && !S.agent) return closeFind();
   const q = $('findText').value.trim().toLowerCase(); F.hits = q ? hitsIn(SHOWN, q) : []; F.at = fresh ? -1 : Math.min(F.at, F.hits.length - 1); paint('hit', F.hits); paint('now', F.hits.slice(F.at, F.at + 1).filter(() => F.at >= 0)); findCount();
 }
 function findCount() { $('findCount').textContent = !$('findText').value.trim() ? '' : !F.hits.length ? t('noMatch') : F.at < 0 ? t('hitsN', { n: F.hits.length }) : `${F.at + 1} / ${F.hits.length}`; }
@@ -1068,6 +1102,101 @@ function asked() {
   if (!S.data) return [];
   if (S.tab === 'chat') return S.data.entries.filter((e, i, all) => e.type === 'user' || e.type === 'request' && e.job.mine && !(all[i - 1]?.type === 'request' && all[i - 1].text === e.text));
   return S.tab === 'agents' && S.agent === 'main' ? (S.trace?.items || []).filter(x => x.type === 'task') : [];
+}
+// ---------------- 上一问、下一问和右侧的导航条 ----------------
+const G = { asks: [], items: [], pin: null, slot: 0 }; // pin 是刚跳到的那一问：靠近末尾的滚不到顶部，不能只按位置判断
+const KINDS = new WeakMap(), kindOf = n => { // 每一条在导航条上的颜色
+  if (!KINDS.has(n)) KINDS.set(n, n.dataset.agent || n.classList.contains('subagent') ? 'subs' : n.classList.contains('user') ? 'user' : ['codex', 'agy', 'claude'].find(k => n.querySelector(':scope>.who.c-' + k)) || (n.matches('.fcard') || n.querySelector(':scope>.fcard') ? 'file' : 'step'));
+  return KINDS.get(n);
+};
+// 最后一条已经到达 line 这个高度的，没有时为 -1。还没放进页面的都在后面
+function reached(nodes, line) {
+  let lo = 0, hi = nodes.length;
+  while (lo < hi) { const mid = lo + hi >> 1; if (nodes[mid].isConnected && nodes[mid].getBoundingClientRect().top <= line) lo = mid + 1; else hi = mid; }
+  return lo - 1;
+}
+function drawGuide() {
+  const talk = S.data && (S.tab === 'chat' || S.tab === 'agents' && S.agent), by = new Map(SHOWN.map(n => [n.dataset.id, n]));
+  G.asks = talk ? asked().filter(e => by.has(e.id)).map(e => ({ text: e.text, node: by.get(e.id) })) : []; $('asks').hidden = G.asks.length < 2;
+  G.items = talk ? SHOWN.filter(n => !n.matches('.bar,.round,.none')) : []; $('map').hidden = G.items.length < 4; $('main').classList.toggle('mapped', !$('map').hidden);
+  if (!G.items.includes(G.over)) hidePeek();
+  drawMap(); drawNow();
+}
+function drawMap() {
+  if ($('map').hidden) return;
+  const svg = $('map').firstChild, H = $('map').clientHeight, slot = G.slot = Math.min(14, H / G.items.length), high = slot > 4 ? slot - 2 : slot > 2 ? slot - .6 : slot, d = {};
+  const wide = { user: 12, step: 6 };
+  const bar = (k, y, h) => { const w = wide[k] || 10; d[k] = (d[k] || '') + `M${(12 - w) / 2} ${y.toFixed(2)}h${w}v${h.toFixed(2)}h${-w}z`; };
+  if (slot >= 2) G.items.forEach((n, i) => bar(kindOf(n), i * slot, high));
+  else { // 一条不足两个像素时，每两个像素合成一格，显示这一段里比整体更集中的那一类，少见的内容才不会被盖住
+    const kinds = G.items.map(kindOf), count = list => { const m = new Map(); for (const k of list) m.set(k, (m.get(k) || 0) + 1); return m; }, all = count(kinds), rows = Math.floor(H / 2);
+    for (let y = 0; y < rows; y++) { const part = count(kinds.slice(Math.floor(y * kinds.length / rows), Math.max(Math.floor(y * kinds.length / rows) + 1, Math.floor((y + 1) * kinds.length / rows)))); bar([...part].sort((a, b) => b[1] / all.get(b[0]) - a[1] / all.get(a[0]))[0][0], y * 2, 2); }
+  }
+  svg.replaceChildren(...['step', 'file', 'claude', 'codex', 'agy', 'subs', 'user'].filter(k => d[k]).map(k => { const p = document.createElementNS('http://www.w3.org/2000/svg', 'path'); p.setAttribute('d', d[k]); p.setAttribute('class', 'm-' + k); return p; }));
+}
+// 现在是第几问，以及屏幕上是哪几条
+function askNow() {
+  const at = G.asks.findIndex(a => a.node === G.pin); if (at >= 0) return at;
+  return reached(G.asks.map(a => a.node), $('scroll').getBoundingClientRect().top + 40);
+}
+let guiding = 0;
+function drawNow() {
+  guiding = 0; const frame = $('scroll').getBoundingClientRect();
+  if (!$('asks').hidden) {
+    const i = askNow(), a = G.asks[i]; $('askNow').firstChild.textContent = `${i < 0 ? '–' : i + 1} / ${G.asks.length}`; $('askNow').lastChild.textContent = a ? a.text.trim().slice(0, 200).split('\n')[0] : '';
+    $('askNow').title = a ? a.text.slice(0, 600) : ''; $('askUp').disabled = i <= 0; $('askDown').disabled = i >= G.asks.length - 1;
+  }
+  if (!$('map').hidden) {
+    const from = Math.max(0, reached(G.items, frame.top + 2)), to = Math.max(from, reached(G.items, frame.bottom - 2)), mark = $('map').lastChild; mark.style.top = from * G.slot - 2 + 'px'; mark.style.height = Math.max(6, (to - from + 1) * G.slot + 2) + 'px';
+  }
+}
+// 鼠标停在导航条上时的小框：第一行是提问，下面是这一问最后的回复；停在别的条目上时是谁说的和开头的内容
+function wordsOf(n) {
+  const box = [...n.querySelectorAll('.md')].find(m => !m.closest('.steps')) || n.querySelector('.bubble,.card') || n, parts = box.matches('.md') ? [...box.children].flatMap(c => c.matches('ul,ol') ? [...c.children] : c) : [box]; let s = '';
+  for (const p of parts) { s += p.textContent + ' '; if (s.length > 400) break; }
+  return s.replace(/\s+/g, ' ').trim().slice(0, 400);
+}
+function peekAt(i) {
+  const n = G.items[i], kind = kindOf(n), box = $('peek'), hot = $('map').children[1]; let head, body = '';
+  if (kind === 'user') {
+    let end = i + 1; while (end < G.items.length && kindOf(G.items[end]) !== 'user') end++;
+    const turn = G.items.slice(i + 1, end), said = turn.filter(x => !x.querySelector(':scope>.card')), reply = said.findLast(x => kindOf(x) === 'claude') || said.findLast(x => ['codex', 'agy'].includes(kindOf(x))); // 带卡片的是派给别人的内容，不是回复
+    head = wordsOf(n); body = reply ? wordsOf(reply) : '';
+  } else { head = [...n.querySelector('.who')?.children || []].map(x => x.textContent.trim()).filter(Boolean).join(' '); body = wordsOf(n); if (!head) [head, body] = [body, '']; }
+  box.firstChild.textContent = head; box.lastChild.textContent = body; box.lastChild.hidden = !body; box.hidden = false; G.over = n;
+  hot.hidden = false; hot.style.top = (i + .5) * G.slot - 1.5 + 'px';
+  const z = P.font / 100, r = $('map').getBoundingClientRect(), y = r.top / z + (i + .5) * G.slot;
+  box.style.left = Math.max(6, r.left / z - box.offsetWidth - 12) + 'px'; box.style.top = Math.max(6, Math.min(innerHeight / z - box.offsetHeight - 8, y - box.offsetHeight / 2)) + 'px';
+}
+function hidePeek() { G.over = null; $('peek').hidden = $('map').children[1].hidden = true; }
+function goNode(n) {
+  putRest(); settle({ node: n, y: 12 }); drawNow();
+  if (VIEW) POS[VIEW] = { id: n.dataset.id, y: 12, top: $('scroll').scrollTop, left: 0 }; // 立即记下，紧接着自动刷新时才不会退回原来的位置
+}
+function askStep(by) {
+  if ($('asks').hidden) return; const i = askNow() + by, a = G.asks[i]; if (!a) return;
+  G.pin = a.node; goNode(a.node); flash(a.node);
+}
+function setGuide() {
+  $('askUp').onclick = () => askStep(-1); $('askDown').onclick = () => askStep(1); $('askNow').onclick = () => askStep(0);
+  // 用户自己滚动之后，重新按位置判断是第几问
+  for (const k of ['wheel', 'pointerdown', 'keydown']) window.addEventListener(k, e => { if (!e.target.closest?.('#asks') && !e.altKey) G.pin = null; }, { passive: true, capture: true });
+  const map = $('map'), rowAt = e => { const r = map.getBoundingClientRect(); return Math.min(G.items.length - 1, Math.max(0, (e.clientY - r.top) / r.height * map.clientHeight / G.slot)); }, itemAt = e => G.items[Math.floor(rowAt(e))];
+  // 条目多时一条提问只有一两个像素高，鼠标在它上下 5 个像素以内都算停在它上面
+  const near = e => {
+    const at = rowAt(e), i = Math.floor(at), reach = 5 / G.slot; let best = i, gap = Infinity; if (reach < .7 || kindOf(G.items[i]) === 'user') return i;
+    for (let k = Math.max(0, Math.floor(at - reach)); k <= Math.min(G.items.length - 1, at + reach); k++) if (kindOf(G.items[k]) === 'user' && Math.abs(k + .5 - at) < gap) { best = k; gap = Math.abs(k + .5 - at); }
+    return best;
+  };
+  let held = null, from = 0; const go = n => { if (n && n !== held) { held = n; goNode(n); } };
+  map.onpointerdown = e => { if (e.button) return; e.preventDefault(); held = null; from = e.clientY; map.setPointerCapture(e.pointerId); go(G.items[near(e)]); };
+  map.onpointermove = e => {
+    if (!G.items.length) return; const drag = map.hasPointerCapture(e.pointerId);
+    if (drag && Math.abs(e.clientY - from) > 3) { from = -99; go(itemAt(e)); }
+    const i = drag && from === -99 ? Math.floor(rowAt(e)) : near(e); if (G.items[i] !== G.over) peekAt(i);
+  };
+  map.onpointerleave = hidePeek;
+  new ResizeObserver(() => { drawMap(); drawNow(); }).observe($('stage'));
 }
 function drawToc() { // 打开之前填好内容
   const box = $('outline'), list = asked(), at = $('scroll').getBoundingClientRect(), nodes = new Map(SHOWN.map((n, i) => [n.dataset.id, i])), seen = SHOWN.findIndex(n => n.isConnected && n.getBoundingClientRect().bottom > at.top + 60);
@@ -1204,7 +1333,7 @@ async function poll(once) {
     if (!r.same) {
       const first = !S.over, bare = !first && !S.over.ready && r.ready && !S.disc && !r.discussions.some(FILTERS.all); S.over = r; // bare：扫描完才知道没有相关记录
       if (!searching() && !holding()) drawList(true); else listAt = 0;
-      if (first || bare) showNew(); drawLive();
+      if (first || bare && !S.page) showNew(); drawLive();
     }
     if (Date.now() - listAt > 60000 && S.over && !searching() && !holding()) drawList(true); // “几分钟前”要跟着时间走
     // 正在滚动或输入时先不刷新；很长的对话读得慢，按读取用时拉开间隔
@@ -1223,27 +1352,28 @@ let saveTimer;
 function onScroll() {
   const s = $('scroll'), talk = S.data && (S.tab === 'chat' || S.tab === 'agents' && S.agent);
   $('bottom').hidden = !talk || s.scrollHeight - s.scrollTop - s.clientHeight < 500; $('toTop').hidden = !talk || s.scrollTop < 1500;
-  if (S.tab === 'agents' && !S.agent) TREE?.hint(); clearTimeout(saveTimer); saveTimer = setTimeout(remember, 300);
+  guiding ||= requestAnimationFrame(drawNow); if (S.tab === 'agents' && !S.agent) TREE?.hint(); clearTimeout(saveTimer); saveTimer = setTimeout(remember, 300);
 }
 function drawAll() {
   $('search').placeholder = t('search'); drawFilters();
   for (const [k, d, name] of [['sideHide', I.bars, 'sideHide'], ['sideShow', I.bars, 'sideShow'], ['panelShow', I.barsR, 'panelShow'], ['arrangeBtn', I.tune, 'arrange'], ['bottom', I.down, 'bottom'], ['toTop', I.up, 'toTop']]) { const b = $(k); b.replaceChildren(icon(d)); b.title = t(name); b.setAttribute('aria-label', t(name)); }
   for (const k of ['sideGrip', 'panelGrip']) { $(k).title = t('gripTip'); $(k).setAttribute('aria-label', t(k)); }
-  $('new').replaceChildren(icon(I.pen), t('newChat')); $('settings').replaceChildren(icon(I.gear), t('settings'));
+  $('new').replaceChildren(icon(I.pen), t('newChat')); $('rules').replaceChildren(icon(I.book), t('rules'), el('small', '', 'CLAUDE.md')); $('usage').replaceChildren(icon(I.chart), t('usage')); $('settings').replaceChildren(icon(I.gear), t('settings'));
   $('export').replaceChildren(icon(I.save), t('export')); $('export').title = t('exportTip'); $('export').onclick = exportMenu; $('export').onpointerdown = () => { menuWas = !!document.querySelector('.menu.pop'); };
+  $('askUp').replaceChildren(icon(I.up), t('askUp')); $('askDown').replaceChildren(t('askDown'), icon(I.down)); $('askUp').title = 'Alt+↑'; $('askDown').title = 'Alt+↓';
   $('toc').replaceChildren(icon(I.list), t('toc')); $('toc').title = t('tocTip'); $('findUp').title = t('findUp'); $('findText').placeholder = t('findHere'); $('findText').setAttribute('aria-label', t('findHere')); $('findDown').title = t('findDown'); $('findClose').title = t('close');
   for (const [k, name] of [['side', 'chats2'], ['list', 'chats2'], ['live', 'running'], ['crumbs', 'agents'], ['search', 'search'], ['outline', 'toc'], ['arrange', 'arrange'], ['findUp', 'findUp'], ['findDown', 'findDown'], ['findClose', 'close']]) $(k).setAttribute('aria-label', t(name));
-  S.nodes.clear(); TREE = null; drawArrange(); drawComposer(); if (S.over) searching() ? onSearch() : drawList(); if (S.data) { drawHead(); drawBody(); } else if (S.over) showNew(); drawPanel();
+  S.nodes.clear(); TREE = null; drawArrange(); drawComposer(); if (S.over) searching() ? onSearch() : drawList(); if (S.data) { drawHead(); drawBody(); } else if (S.page) { const page = S.page; S.page = ''; page === 'rules' ? showRules() : showUsage(); } else if (S.over) showNew(); drawPanel();
 }
 async function start() {
   api = window.pywebview.api; [P, ABOUT] = await Promise.all([call('prefs'), call('about')]); S.brief = P.brief;
-  $('new').onclick = () => { showNew(); $('composer').querySelector('textarea').focus(); }; $('settings').onclick = openPrefs;
+  $('new').onclick = () => { showNew(); $('composer').querySelector('textarea').focus(); }; $('rules').onclick = showRules; $('usage').onclick = showUsage; $('settings').onclick = openPrefs;
   $('prefs').onclick = e => { if (e.target === $('prefs')) $('prefs').close(); };
   $('search').oninput = onSearch; $('scroll').onscroll = () => { scrolledAt = Date.now(); onScroll(); }; $('bottom').onclick = toEnd; $('toTop').onclick = () => { settle(null); $('scroll').scrollTop = 0; };
   for (const k of ['wheel', 'pointerdown', 'keydown']) window.addEventListener(k, () => settle(null), { passive: true, capture: true });
   window.addEventListener('pointerdown', () => { pressed = Date.now(); }, { capture: true }); for (const k of ['pointerup', 'pointercancel', 'blur']) window.addEventListener(k, () => { pressed = 0; }, { capture: true });
   window.addEventListener('pointermove', e => { if (!e.buttons) pressed = 0; }, { capture: true, passive: true });
-  setGrip('side'); setGrip('panel'); $('sideHide').onclick = () => showSide(false); $('sideShow').onclick = () => showSide(true); $('panelShow').onclick = showPanel;
+  setGuide(); setGrip('side'); setGrip('panel'); $('sideHide').onclick = () => showSide(false); $('sideShow').onclick = () => showSide(true); $('panelShow').onclick = showPanel;
   // 弹出的菜单贴着按钮，右边对齐
   $('arrange').onbeforetoggle = e => { if (e.newState !== 'open') return; const r = $('arrangeBtn').getBoundingClientRect(), z = P.font / 100; $('arrange').style.top = r.bottom / z + 'px'; $('arrange').style.maxHeight = (innerHeight - r.bottom) / z - 14 + 'px'; $('arrange').style.left = Math.max(8, r.right / z - 200) + 'px'; };
   let sizing; new ResizeObserver(() => { clearTimeout(sizing); sizing = setTimeout(() => { grow(); onScroll(); showOn(); }, 100); }).observe($('scroll'), { box: 'border-box' }); // 输入框的高度随宽度变化
@@ -1258,6 +1388,7 @@ async function start() {
     if (e.key === 'F3' || e.key === 'Enter' && e.target === $('findText')) { e.preventDefault(); if (!$('finder').hidden) return findStep(e.shiftKey ? -1 : 1); if (e.key === 'F3') return openFind(); }
     // 焦点在侧栏或按钮上时，翻页键也滚动正文
     if (/^Page(Up|Down)$/.test(e.key) && !typing && !$('prefs').open && !e.target.closest('#scroll,#panel,#outline,#arrange')) { e.preventDefault(); $('scroll').scrollBy(0, (e.key === 'PageDown' ? .9 : -.9) * $('scroll').clientHeight); }
+    if (e.altKey && /^Arrow(Up|Down)$/.test(e.key) && !$('asks').hidden) { e.preventDefault(); return askStep(e.key === 'ArrowUp' ? -1 : 1); }
     if (e.altKey && e.key === 'ArrowLeft') { e.preventDefault(); if (!$('crumbs').hidden) goBack(); return; }
     const k = e.ctrlKey && !e.altKey && { f: () => { if (e.shiftKey) { if (!P.aside) showSide(true); $('search').focus(); $('search').select(); } else openFind(); }, n: $('new').onclick, b: () => showSide(!P.aside), ',': openPrefs, '=': () => stepFont(1), '+': () => stepFont(1), '-': () => stepFont(-1), '0': () => stepFont(0) }[e.key.toLowerCase()]; // 大写锁定开着时也一样
     if (k) { e.preventDefault(); k(); }

@@ -24,12 +24,12 @@ jobs:
       - name: Check that the tag matches the version
         if: github.ref_type == 'tag'
         shell: bash
-        run: test "v$(uv run python -c 'import agent_tree_viewer as a; print(a.__version__)')" = "$GITHUB_REF_NAME"
+        run: test "v$(uv run python -c 'import claude_subagent_tree as a; print(a.__version__)')" = "$GITHUB_REF_NAME"
       - run: uv run python packaging/build.py
       - name: Check the portable zip
         shell: bash
-        run: uv run python packaging/check.py dist/AgentTreeViewer-*-portable.zip
-      - name: Check installing over version 0.1.0 and uninstalling
+        run: uv run python packaging/check.py dist/ClaudeSubagentTree-*-portable.zip
+      - name: Check installing over earlier versions and uninstalling
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
@@ -42,24 +42,27 @@ jobs:
           function Expect($path, $exists) {
             if ((Test-Path $path) -ne $exists) { throw "$path 应该$($exists ? '存在' : '不存在')" }
           }
-          gh release download v0.1.0 -p '*-Setup.exe' -D old
-          $app = "$env:LOCALAPPDATA\Programs\AgentTalkViewer"  # 覆盖安装时沿用旧版的文件夹
           $menu, $desktop = [Environment]::GetFolderPath('Programs'), [Environment]::GetFolderPath('Desktop')
-          Setup (Get-Item old\*.exe).FullName
-          Expect "$app\AgentTalkViewer.exe" $true
-          Expect "$desktop\Agent Talk Viewer.lnk" $true
-          Setup (Get-Item dist\*-Setup.exe).FullName
-          Expect "$app\AgentTalkViewer.exe" $false
-          foreach ($folder in $menu, $desktop) {
-            Expect "$folder\Agent Talk Viewer.lnk" $false
-            Expect "$folder\Agent Tree Viewer.lnk" $true
+          foreach ($old in @('v0.1.0', 'AgentTalkViewer', 'Agent Talk Viewer'), @('v0.1.1', 'AgentTreeViewer', 'Agent Tree Viewer')) {
+            $tag, $exe, $name = $old
+            gh release download $tag -p '*-Setup.exe' -D "old-$tag"
+            $app = "$env:LOCALAPPDATA\Programs\$exe"  # 覆盖安装时沿用旧版的文件夹
+            Setup (Get-Item "old-$tag\*.exe").FullName
+            Expect "$app\$exe.exe" $true
+            Expect "$desktop\$name.lnk" $true
+            Setup (Get-Item dist\*-Setup.exe).FullName
+            Expect "$app\$exe.exe" $false
+            foreach ($folder in $menu, $desktop) {
+              Expect "$folder\$name.lnk" $false
+              Expect "$folder\Claude Subagent Tree.lnk" $true
+            }
+            Start-Process "$app\ClaudeSubagentTree.exe" -ArgumentList '--self-check', "$PWD\report.json" -Wait
+            Get-Content report.json
+            Setup "$app\unins000.exe"
+            Start-Sleep 5  # 卸载程序最后由一个临时副本删除自己
+            Expect $app $false
+            Expect "$desktop\Claude Subagent Tree.lnk" $false
           }
-          Start-Process "$app\AgentTreeViewer.exe" -ArgumentList '--self-check', "$PWD\report.json" -Wait
-          Get-Content report.json
-          Setup "$app\unins000.exe"
-          Start-Sleep 5  # 卸载程序最后由一个临时副本删除自己
-          Expect $app $false
-          Expect "$desktop\Agent Tree Viewer.lnk" $false
       - name: Create draft release
         if: github.ref_type == 'tag'
         shell: bash
@@ -67,5 +70,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           cd dist
-          sha256sum AgentTreeViewer-*-Setup.exe AgentTreeViewer-*-portable.zip > SHA256SUMS.txt
-          gh release create "$GITHUB_REF_NAME" AgentTreeViewer-*-Setup.exe AgentTreeViewer-*-portable.zip SHA256SUMS.txt --draft --title "$GITHUB_REF_NAME" --generate-notes
+          sha256sum ClaudeSubagentTree-*-Setup.exe ClaudeSubagentTree-*-portable.zip > SHA256SUMS.txt
+          gh release create "$GITHUB_REF_NAME" ClaudeSubagentTree-*-Setup.exe ClaudeSubagentTree-*-portable.zip SHA256SUMS.txt --draft --title "$GITHUB_REF_NAME" --generate-notes

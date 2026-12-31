@@ -11,7 +11,7 @@ from pathlib import Path
 from PIL import Image
 
 HERE = Path(__file__).parent
-UI = HERE.parent / "src" / "agent_tree_viewer" / "ui"
+UI = HERE.parent / "src" / "claude_subagent_tree" / "ui"
 EDGE = next(p for p in (Path(os.environ[v]) / "Microsoft/Edge/Application/msedge.exe" for v in ("ProgramFiles(x86)", "ProgramFiles")) if p.is_file())
 
 with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:

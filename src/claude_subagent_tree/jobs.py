@@ -7,6 +7,8 @@
     ~/.agy-mcp/sessions/<job>       更早的 agy-mcp
 
 没有任务目录的调用（例如官方 codex mcp-server）由 sessions.py 从 Claude 会话记录还原。
+codex 任务没有写明模型、强度或用量时，从 Codex 自己的会话文件（~/.codex/sessions，可用 CODEX_HOME 改位置）补上；
+较早的会话文件会被 Codex 压缩成 .jsonl.zst，两种都能读。
 """
 
 from __future__ import annotations
@@ -15,9 +17,12 @@ import json
 import os
 import re
 import threading
+import time
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
+
+import zstandard
 
 from .runner import epoch, process_state
 
@@ -26,6 +31,7 @@ FINISHED = {"completed", "failed", "cancelled", "timed_out", "lost"}
 _TRANSIENT = re.compile(r"^\s*(Reconnecting|Re-connecting|Retrying)", re.IGNORECASE)
 _AGY_WRITE = {"write_file": "write", "write_to_file": "write", "create_file": "add", "edit_file": "update",
               "replace_file_content": "update", "multi_replace_file_content": "update", "delete_file": "delete"}
+_EFFORT = re.compile(r"(?:-|\s+)\(?(minimal|low|medium|high|xhigh)\)?$", re.IGNORECASE)  # agy 把思考强度写在模型名后面
 _PATH_KEYS = ("Path", "path", "TargetFile", "file_path", "AbsolutePath", "FilePath")
 
 
@@ -115,9 +121,17 @@ def _arg_value(argv: list[str], *names: str) -> str | None:
 
 def new_job(key: str, source: str, agent: str, job_id: str) -> dict[str, Any]:
     return {"key": key, "id": job_id, "source": source, "agent": agent, "kind": None, "status": "completed",
-            "cwd": None, "created": None, "finished": None, "model": None, "conversation": None, "prompt": "",
+            "cwd": None, "created": None, "finished": None, "model": None, "effort": None, "resumed": False, "conversation": None, "prompt": "",
             "final": "", "structured": None, "items": [], "files": [], "error": None, "usage": None, "dir": None,
             "viewer": None}  # viewer：由本 APP 发起时所属的讨论
+
+
+def set_model(job: dict[str, Any], model: Any, effort: Any = None) -> None:
+    """记下模型和思考强度；强度写在模型名后面的，拆成两项。"""
+    model, effort = _opt(model), _opt(effort)
+    if model and not effort and job["agent"] == "agy" and (found := _EFFORT.search(model)):
+        model, effort = model[:found.start()], found[1]
+    job["model"], job["effort"] = model, effort.lower() if effort else None
 
 
 def _add_file(job: dict[str, Any], path: Any, kind: str) -> None:
@@ -187,6 +201,58 @@ def parse_codex(job: dict[str, Any], stdout: Path) -> None:
                 errors.append(_text(item.get("message")))
     job["final"] = read_text(stdout.parent / "last_message.txt").strip() or (messages[-1] if messages else "")
     job["error"] = "\n".join(e for e in errors if e) or None
+
+
+_codex_logs: dict[str, tuple[Any, dict[str, Any]]] = {}
+_codex_files: tuple[Path | None, float, dict[str, Path]] = (None, 0.0, {})
+
+
+def _codex_file(conversation: str) -> Path | None:
+    """这个对话的会话文件。全部对话共用一次列出的结果；没找到时最多 2 秒、找到时最多 1 分钟重新列一次。"""
+    global _codex_files
+    root = Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex").expanduser() / "sessions"
+    known, listed, table = _codex_files
+    if known != root or time.monotonic() - listed > (60 if conversation in table and table[conversation].exists() else 2):
+        found = sorted(root.glob("*/*/*/*.jsonl*"), key=lambda p: (p.suffix != ".zst", p.name))  # 同一个对话有几份时，没压缩的、较新的优先
+        table = {m[1]: p for p in found if (m := re.fullmatch(r"rollout-[\d-]+T\d\d-\d\d-\d\d-(.+)\.jsonl(\.zst)?", p.name))}
+        _codex_files = (root, time.monotonic(), table)
+    return table.get(conversation)
+
+
+def codex_log(conversation: str | None) -> dict[str, Any]:
+    """Codex 自己的会话文件：turns 是每轮的 (时间, 模型, 强度)，totals 是每次请求后的 (时间, 累计用量)。找不到时都为空。"""
+    empty: dict[str, Any] = {"turns": [], "totals": []}
+    if not conversation:
+        return empty
+    try:
+        path = _codex_file(conversation)
+        if path is None:
+            return empty
+        stat = path.stat()
+        sig, old = (str(path), stat.st_size, stat.st_mtime_ns), _codex_logs.get(conversation)
+        if old and old[0] == sig:
+            return old[1]
+        out: dict[str, Any] = {"turns": [], "totals": []}
+        with zstandard.open(path, "rt", encoding="utf-8", errors="replace") if path.suffix == ".zst" else path.open(encoding="utf-8", errors="replace") as fh:
+            for line in fh:
+                if '"turn_context"' not in line and '"token_count"' not in line:
+                    continue
+                try:
+                    event = json.loads(line)
+                except (ValueError, RecursionError):
+                    continue
+                event = _dict(event)
+                at, body = epoch(event.get("timestamp")), _dict(event.get("payload"))
+                if at is None:
+                    continue
+                if event.get("type") == "turn_context":
+                    out["turns"].append((at, _opt(body.get("model")), _opt(body.get("effort"))))
+                elif body.get("type") == "token_count" and (total := _dict(_dict(body.get("info")).get("total_token_usage"))):
+                    out["totals"].append((at, total))
+    except (OSError, zstandard.ZstdError):
+        return empty
+    _codex_logs[conversation] = (sig, out)
+    return out
 
 
 # ---------------------------------------------------------------------------
@@ -279,13 +345,18 @@ def _load_runner_job(job: dict[str, Any], d: Path) -> None:
     argv = [str(a) for a in meta.get("argv") or []]
     job.update(id=_opt(meta.get("job_id")) or d.name, kind=_opt(meta.get("kind")), cwd=_opt(meta.get("cwd")),
                created=_opt(meta.get("created_at")), finished=_opt(exit_info.get("finished_at")),
-               conversation=_opt(meta.get("session_ref")), model=_arg_value(argv, "-m", "--model"))
+               conversation=_opt(meta.get("session_ref")), model=_arg_value(argv, "-m", "--model"), resumed=bool(meta.get("session_ref")))
     job["prompt"] = _arg_value(argv, "--print", "--prompt") or read_text(d / "stdin.txt") or _text(meta.get("prompt_preview"))
     viewer = meta.get("viewer")
     if isinstance(viewer, dict) and viewer.get("discussion"):
         job["viewer"] = str(viewer["discussion"])
         job["prompt"] = _text(viewer.get("prompt")) or job["prompt"]
     (parse_codex if job["agent"] == "codex" else parse_agy)(job, d / "stdout.txt")
+    set_model(job, job["model"], _arg_value(argv, "--effort") or next((a.partition("=")[2].strip("\"' ") for a in argv if a.startswith("model_reasoning_effort=")), None))
+    if job["agent"] == "codex" and not (job["model"] and job["effort"]):  # 没有指定时用的是 Codex 自己的默认设置
+        end = epoch(job["finished"]) or float("inf")
+        if turn := next((x for x in reversed(codex_log(job["conversation"])["turns"]) if x[0] <= end + 1), None):
+            set_model(job, job["model"] or turn[1], job["effort"] or turn[2])
     if exit_info:
         if (d / "cancel.flag").exists() or exit_info.get("cancelled"):
             job["status"] = "cancelled"
@@ -322,8 +393,9 @@ def _load_legacy_job(job: dict[str, Any], d: Path) -> None:
         status = "lost"
     job.update(id=_opt(meta.get("job_id")) or d.name, kind=_opt(req.get("mode")), status=status, cwd=_opt(meta.get("cwd")),
                created=_opt(meta.get("started_at")), finished=_opt(meta.get("finished_at")),
-               conversation=_opt(meta.get("session_id")) or _opt(req.get("session_id")), model=_opt(req.get("model")),
+               conversation=_opt(meta.get("session_id")) or _opt(req.get("session_id")), resumed=bool(req.get("session_id")), model=_opt(req.get("model")),
                prompt=_text(req.get("prompt")), error=_text(meta.get("error")) or None)
+    set_model(job, job["model"])
     errors = []
     for ev in iter_events(d / "events.jsonl"):
         text = _text(ev.get("text"))
@@ -391,9 +463,62 @@ class JobStore:
 
 def summary(job: dict[str, Any]) -> dict[str, Any]:
     """列表用的精简信息。"""
-    keep = ("key", "id", "source", "agent", "kind", "status", "cwd", "created", "finished", "model", "conversation", "error")
+    keep = ("key", "id", "source", "agent", "kind", "status", "cwd", "created", "finished", "model", "effort", "conversation", "error")
     out = {k: job[k] for k in keep}
     out["preview"] = " ".join(job["prompt"][:400].split())[:160]
     out["files"] = len(job["files"])
     out["mine"] = job["viewer"] is not None
+    return out
+
+
+# ---------------------------------------------------------------------------
+# 用量
+# ---------------------------------------------------------------------------
+
+
+def _counts(agent: str, usage: Any) -> list[int] | None:
+    """换成与 Claude 相同的口径：没用到缓存的输入、写入缓存、从缓存读取、输出、输出中的思考。没有记录用量时为 None。"""
+    def number(name: str) -> int:
+        value = _dict(usage).get(name)
+        return int(value) if isinstance(value, (int, float)) and value > 0 else 0
+
+    if agent == "codex":  # input_tokens 含缓存部分
+        write, read = number("cache_write_input_tokens"), number("cached_input_tokens")
+        out = [max(0, number("input_tokens") - write - read), write, read, number("output_tokens"), number("reasoning_output_tokens")]
+    else:  # input_tokens 不含缓存部分
+        out = [number("input_tokens"), 0, number("cache_read_tokens"), number("output_tokens"), number("thinking_tokens")]
+    return out if any(out) else None
+
+
+def spent(jobs: list[dict[str, Any]]) -> dict[str, list[int] | None]:
+    """每个任务自己用了多少。两个命令行工具记下的都是整个对话到这时为止的累计值，续谈的要减去之前的。"""
+    out: dict[str, list[int] | None] = {}
+    talks: dict[Any, list[dict[str, Any]]] = {}
+    for job in jobs:
+        talks.setdefault((job["agent"], job["conversation"] or job["key"]), []).append(job)
+    for (agent, conversation), group in talks.items():
+        group.sort(key=lambda j: epoch(j["created"]) or 0)
+
+        def logged(limit: float, agent: str = agent, conversation: str = conversation) -> list[int] | None:
+            """Codex 会话文件里到这个时间为止的累计值。"""
+            totals = codex_log(conversation)["totals"] if agent == "codex" else []
+            return _counts(agent, next((x[1] for x in reversed(totals) if x[0] <= limit), None))
+
+        before: list[int] | None = [0] * 5
+        if group[0]["resumed"]:  # 更早的部分没有任务记录
+            before = logged(epoch(group[0]["created"]) or 0) or (before if agent == "codex" and codex_log(conversation)["totals"] else None)
+        for i, job in enumerate(group):
+            now = _counts(agent, job["usage"])
+            if now is None and job["source"] != "transcript":
+                following = epoch(group[i + 1]["created"]) if i + 1 < len(group) else None
+                now = logged((epoch(job["finished"]) or following or float("inf")) + 1)
+            if now is None:
+                out[job["key"]] = None
+                continue
+            if before is None:  # 不知道之前用了多少，这一次的也就算不出来
+                out[job["key"]] = None
+            else:
+                own = now if sum(now[:4]) < sum(before[:4]) else [max(0, a - b) for a, b in zip(now, before, strict=True)]
+                out[job["key"]] = own if any(own) else None
+            before = now
     return out

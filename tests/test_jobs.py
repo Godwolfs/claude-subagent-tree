@@ -5,8 +5,8 @@ import os
 import pytest
 from conftest import agy_events, codex_events, write
 
-from agent_tree_viewer import runner
-from agent_tree_viewer.jobs import JobStore, summary
+from claude_subagent_tree import runner
+from claude_subagent_tree.jobs import JobStore, summary
 
 
 def load(key):

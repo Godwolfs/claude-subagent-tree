@@ -24,13 +24,14 @@ import threading
 import time
 import zlib
 from collections.abc import Callable, Iterator
+from datetime import date
 from pathlib import Path
 from typing import Any
 
 from . import files, runner
-from .jobs import clip, epoch, known_status, new_job
+from .jobs import clip, epoch, known_status, new_job, set_model
 
-INDEX_VERSION = 8
+INDEX_VERSION = 9
 HANDBACK = "SubagentHandback"  # 子代理用这个工具把结果交回上级；没有调用时，最后一段发言就是交回内容
 PASSED = ("followup", "report", "note")  # 代理之间的往来：补发给下级、下级交回、收到的其他消息
 CLAIMED = "claimed"  # 只在交回内容里提到、期间有变动的文件，依据比命令弱
@@ -38,9 +39,10 @@ PARALLEL_FROM = 200_000_000  # 要读的内容超过这么多字节时，用几�
 MAX_WORKERS = 4
 SAVE_EVERY = 60  # 秒；缓存较大，正在使用 Claude 时不必每次有新内容都写一遍
 MALFORMED = (ValueError, TypeError, AttributeError, KeyError)  # 单行记录的结构与预期不符，跳过这一行
-log = logging.getLogger("agent_tree_viewer")
+log = logging.getLogger("claude_subagent_tree")
 _TOOL = re.compile(rb'"mcp__[^"]*(?:codex|agy|antigravity|gemini)[^"]*"', re.IGNORECASE)
 _PASSED = re.compile(rb'"origin":\{"kind":"(?:peer|coordinator)"')  # 代理之间传递的消息
+_HOOK = re.compile(rb'"attachment":\{"type":"(?:hook_|async_hook)|"subtype":"stop_hook_summary"')
 _RESULT_OF = re.compile(rb'"tool_use_id":"([^"]+)"')
 _JOB_ID = re.compile(rb"job_(?:\d{8}-\d{6}_[0-9a-f]{6}|\d{10}_[0-9a-f]{12})(?![0-9a-f])")
 _STAMP = re.compile(rb'"timestamp":"(\d{4}-[^"]{10,30})"')
@@ -110,7 +112,7 @@ def parse_reply(text: str) -> dict[str, Any]:
 def _new_record() -> dict[str, Any]:
     return {"offset": 0, "size": 0, "mtime": 0, "title": None, "auto_title": None, "cwd": None, "first": None,
             "last": None, "launches": {}, "pending": {}, "calls": [], "mentions": {}, "replies": {},
-            "sub": None, "meta": {}, "meta_mtime": 0, "tail": None}
+            "sub": None, "meta": {}, "meta_mtime": 0, "tail": None, "usage": {}, "counted": {}}
 
 
 def _new_brief() -> dict[str, Any]:
@@ -328,7 +330,7 @@ def _scan_all(todo: list[tuple[str, dict[str, Any], os.stat_result]], workers: i
 
 def _start_worker() -> subprocess.Popen[bytes] | None:
     """启动一个扫描进程；启动不了时返回 None。本程序退出后管道断开，它也会退出。"""
-    me = [sys.executable] if runner.FROZEN else [sys.executable, "-P", "-m", "agent_tree_viewer"]
+    me = [sys.executable] if runner.FROZEN else [sys.executable, "-P", "-m", "claude_subagent_tree"]
     env = os.environ | ({"PYINSTALLER_RESET_ENVIRONMENT": "1"} if runner.FROZEN else {})
     # 不要调低优先级：电脑忙的时候会慢一倍多
     flags = subprocess.CREATE_NO_WINDOW if runner.IS_WINDOWS else 0
@@ -369,6 +371,8 @@ def _scan_line(rec: dict[str, Any], line: bytes, seen: dict[str, Any], ends: dic
         rec["cwd"] = json.loads(m.group(1).decode("utf-8", errors="replace"))
     if b"-title\"" in line[:200]:
         _read_title(rec, line)
+    if b'"type":"assistant"' in line and b'"usage"' in line:
+        _read_usage(rec, line)
     if brief is not None and b'"type":"api-request' not in line:
         if b'"type":"assistant"' in line:
             ends["newest"] = line
@@ -475,6 +479,53 @@ def _add_file(brief: dict[str, Any], path: str, kind: str, stamp: str | None) ->
             writes.append([stamp, kind])
 
 
+def _usage_of(line: bytes) -> tuple[str, str, list[int]] | None:
+    """一行回复的 (回复编号, 日期|模型|思考强度, 用量)。
+
+    用量依次是：回复数、没用到缓存的输入、写入缓存的输入、从缓存读取的输入、输出、输出中的思考。
+    """
+    entry = json.loads(line)
+    message = entry.get("message") if entry.get("type") == "assistant" else None
+    usage, model, at = (message.get("usage"), message.get("model"), epoch(entry.get("timestamp"))) if isinstance(message, dict) else (None, None, None)
+    if not isinstance(usage, dict) or not model or model.startswith("<") or at is None:  # <synthetic> 是 Claude Code 自己写的提示，没有调用模型
+        return None
+    detail = usage.get("output_tokens_details") or {}
+    counts = [usage.get("input_tokens"), usage.get("cache_creation_input_tokens"), usage.get("cache_read_input_tokens"), usage.get("output_tokens"), detail.get("thinking_tokens")]
+    return str(message.get("id") or entry.get("uuid")), f"{date.fromtimestamp(at)}|{model}|{entry.get('effort') or ''}", [1, *(int(n or 0) for n in counts)]
+
+
+def add_usage(total: dict[str, list[int]], key: str, counts: list[int], sign: int = 1) -> None:
+    now = [a + sign * b for a, b in zip(total.get(key) or [0] * len(counts), counts, strict=True)]
+    if any(now):
+        total[key] = now
+    else:
+        total.pop(key, None)
+
+
+def _read_usage(rec: dict[str, Any], line: bytes) -> None:
+    """累计用量。一条回复按内容分成相邻的几行，每行都带着同一份用量，只能算一次，以最后一行为准。"""
+    if (found := _usage_of(line)) is None:
+        return
+    reply, key, counts = found
+    last = rec["counted"]
+    if last.get("last") == reply:
+        add_usage(rec["usage"], last["key"], last["counts"], -1)
+    add_usage(rec["usage"], key, counts)
+    rec["counted"] = {"first": last.get("first") or reply, "last": reply, "key": key, "counts": counts}
+
+
+def replies_in(path: str) -> dict[str, tuple[str, list[int]]]:
+    """一份记录里每条回复的用量，用来找出两份记录共有的回复。"""
+    found = {}
+    with open(path, "rb") as fh:
+        for line in fh:
+            if b'"type":"assistant"' in line and b'"usage"' in line:
+                with contextlib.suppress(*MALFORMED):
+                    if one := _usage_of(line):
+                        found[one[0]] = one[1:]
+    return found
+
+
 def _read_meta(path: str, rec: dict[str, Any]) -> bool:
     """读取子代理的说明文件；内容有更新时返回 True。"""
     meta_path = path.removesuffix(".jsonl") + ".meta.json"
@@ -536,7 +587,8 @@ def _read_calls(rec: dict[str, Any], line: bytes) -> None:
             if prompt is not None and use_id not in rec["launches"]:
                 rec["launches"][use_id] = {
                     "tool": tool, "agent": agent, "at": stamp, "prompt": prompt, "job_id": None, "reply": None,
-                    "cwd": args.get("cwd") or entry.get("cwd"), "model": args.get("model")}
+                    "cwd": args.get("cwd") or entry.get("cwd"), "model": args.get("model"),
+                    "effort": args.get("effort") or args.get("reasoning_effort")}
         elif block.get("type") == "tool_result" and block.get("tool_use_id") in rec["pending"]:
             use_id = block["tool_use_id"]
             rec["pending"].pop(use_id)
@@ -575,10 +627,11 @@ def transcript_job(sid: str, use_id: str, launch: dict[str, Any], rec: dict[str,
     job = new_job(f"transcript/{launch['agent']}/{sid}/{use_id}", "transcript", launch["agent"],
                   launch.get("job_id") or use_id)
     status = known_status(None if reply.get("status") == "running" else reply.get("status"), reply.get("final") or "")
-    job.update(kind=launch["tool"].split("__")[-1], cwd=launch.get("cwd"), created=launch["at"], model=launch.get("model"),
+    job.update(kind=launch["tool"].split("__")[-1], cwd=launch.get("cwd"), created=launch["at"],
                prompt=launch["prompt"], final=reply.get("final") or "", conversation=reply.get("conversation"),
                error=reply.get("error"), files=reply.get("files") or [], status=status,
                finished=reply.get("finished") or reply.get("at"))
+    set_model(job, launch.get("model"), launch.get("effort"))
     if job["final"]:
         job["items"].append({"type": "message", "text": job["final"]})
     return job
@@ -793,7 +846,7 @@ def _tool_title(name: str, args: dict[str, Any]) -> str:
 
 
 class TranscriptReader(Reader):
-    """读出一个代理的完整对话：收到的任务、发言、思考和工具调用。
+    """读出一个代理的完整对话：收到的任务、发言、思考、工具调用和 hook。
 
     工具的输入输出占了记录的大部分，界面默认又不显示，所以这里只记下它们在文件里的位置，由 step 按需读取。
     """
@@ -802,7 +855,8 @@ class TranscriptReader(Reader):
         super()._reset()
         self.items: list[dict[str, Any]] = []
         self._calls: dict[str, dict[str, Any]] = {}
-        self._places: dict[str, list[int]] = {}  # 调用编号 -> [调用所在的行, 结果所在的行]
+        self._places: dict[str, list[int]] = {}  # 调用编号 -> [调用所在的行, 结果所在的行]；hook 的是它的各行
+        self._hooks: dict[tuple[str, str], str] = {}  # (触发时机, 触发它的编号) -> 最近一次 hook 的编号
 
     def read(self) -> list[dict[str, Any]]:
         with self.lock:
@@ -816,10 +870,16 @@ class TranscriptReader(Reader):
         if item is None:
             return None
         texts = ["", ""]
+        entries = []
         with open(self.path, "rb") as fh:
-            for k, place in enumerate(places):
+            for place in places:
                 fh.seek(place)
-                blocks = json.loads(fh.readline())["message"]["content"]
+                entries.append(json.loads(fh.readline()))
+        if item["type"] == "hook":
+            texts = _hook_texts(entries)
+        else:
+            for k, entry in enumerate(entries):
+                blocks = entry["message"]["content"]
                 if k == 0:
                     block = next((b for b in blocks if b.get("type") == "tool_use" and b.get("id") == use_id), {})
                     args = _args(block)
@@ -836,6 +896,9 @@ class TranscriptReader(Reader):
 
     def _feed(self, start: int, line: bytes) -> None:
         passed = _PASSED.search(line) is not None
+        if not passed and _HOOK.search(line, 0, 1000):
+            self._hook(start, line)
+            return
         if not passed and b'"type":"assistant"' not in line and b'"type":"user"' not in line:
             return
         # 成功的工具结果只需要知道是哪一次调用，不必解析整段输出
@@ -886,6 +949,68 @@ class TranscriptReader(Reader):
                 self.items.append(item)
 
 
+    def _hook(self, start: int, line: bytes) -> None:
+        """记下一次 hook。它加进对话的内容另占一行，跟在后面，归到同一次。"""
+        try:
+            entry = json.loads(line)
+        except ValueError:
+            return
+        info, use_id, ok = entry.get("attachment") or {}, str(entry.get("uuid") or start), True
+        if entry.get("subtype") == "stop_hook_summary":
+            commands, output = _hook_texts([entry])
+            if not commands and not output:
+                return  # 只有桌面端自己的内部回调
+            name, ok = "Stop", not entry.get("hookErrors")
+        else:
+            commands, name, kind = str(info.get("command") or ""), str(info.get("hookName") or info.get("hookEvent") or "hook"), str(info.get("type"))
+            event = str(info.get("hookEvent") or name)
+            key = (event, str(info.get("toolUseID") or start))
+            if kind == "hook_additional_context":
+                last = self.items[-1] if self.items else {}
+                before = self._hooks.get(key) or (last["id"] if last.get("type") == "hook" and last["name"].partition(":")[0] == event else None)
+                if before:
+                    self._places[before].append(start)
+                    return
+            self._hooks[key] = use_id
+            ok = not info.get("exitCode") and not any(x in kind for x in ("error", "cancelled"))
+        item = {"type": "hook", "at": entry.get("timestamp"), "id": use_id, "name": name, "title": f"{name}  {' '.join(commands.split())[:200]}".strip(),
+                "ok": ok, "ms": info.get("durationMs")}
+        self._calls[use_id], self._places[use_id] = item, [start]
+        self.items.append(item)
+
+
+def _hook_texts(entries: list[dict[str, Any]]) -> list[str]:
+    """一次 hook 的 [命令, 输出]。输出依次是加进对话的内容、标准输出和错误，最后是其余说明，例如超时。"""
+    commands, added, out, rest = [], [], [], {}
+    known = {"type", "hookName", "hookEvent", "toolUseID", "command", "content", "stdout", "stderr", "durationMs", "hookKinds", "accountMemoryBatch"}
+    for entry in entries:
+        if entry.get("subtype") == "stop_hook_summary":
+            commands += [str(h.get("command")) for h in entry.get("hookInfos") or [] if h.get("command") != "callback"]
+            added += entry.get("hookAdditionalContext") or []
+            out += [*(entry.get("hookErrors") or []), entry.get("stopReason")]
+            continue
+        info = entry.get("attachment") or {}
+        commands += [str(info["command"])] if info.get("command") else []
+        if info.get("type") == "hook_additional_context":
+            content = info.get("content")
+            added += content if isinstance(content, list) else [content]
+            continue
+        out += [info.get("stdout") or info.get("content"), info.get("stderr")]
+        rest |= {k: v for k, v in info.items() if k not in known and v}
+    if added:  # 标准输出是只用来带上这些内容的 JSON 时，不重复显示
+        out = [x for x in out if not _only_context(x)]
+    texts = [x if isinstance(x, str) else json.dumps(x, ensure_ascii=False) for x in (*added, *out) if x]
+    return ["\n".join(commands), "\n\n".join(x.strip() for x in (*texts, json.dumps(rest, ensure_ascii=False, indent=2) if rest else "") if x.strip())]
+
+
+def _only_context(text: Any) -> bool:
+    try:
+        value = json.loads(text)
+    except (ValueError, TypeError):
+        return False
+    return isinstance(value, dict) and set(value) == {"hookSpecificOutput"} and set(value["hookSpecificOutput"] or ()) <= {"hookEventName", "additionalContext"}
+
+
 def _args(block: dict[str, Any]) -> dict[str, Any]:
     args = block.get("input") or {}
     return args if isinstance(args, dict) else {"input": args}
@@ -900,8 +1025,8 @@ def time_span(path: str) -> tuple[str | None, str | None]:
             tail = fh.read()
     except OSError:
         return None, None
-    first, last = _STAMP.search(head), _STAMP.findall(tail)
-    return first.group(1).decode() if first else None, max(last).decode() if last else None
+    first, last = ([t for t in (m.decode() for m in _STAMP.findall(part)) if epoch(t)] for part in (head, tail))  # 不可能的时间不算
+    return first[0] if first else None, max(last) if last else None
 
 
 def first_words(path: str) -> str:

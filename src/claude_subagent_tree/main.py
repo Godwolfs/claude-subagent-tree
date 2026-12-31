@@ -12,6 +12,7 @@ import math
 import os
 import platform
 import sys
+import tempfile
 import threading
 import time
 import webbrowser
@@ -27,7 +28,7 @@ from . import __version__, agents, export, files, runner
 from .core import Core
 from .sessions import SessionIndex
 
-APP_NAME = "Agent Tree Viewer"
+APP_NAME = "Claude Subagent Tree"
 PREFS: dict[str, tuple[Any, tuple[Any, ...]]] = {  # 设置项：(默认值, 可选值)
     "lang": ("auto", ("auto", "zh", "en")),
     "theme": ("auto", ("auto", "light", "dark")),
@@ -45,19 +46,20 @@ WINDOW, WINDOW_MIN = (1360, 860), (820, 520)  # 默认和最小的窗口大小�
 ALERTS = {  # 窗口还没有或无法建立时，用系统对话框显示：(中文, 英文)
     "webview": ("没有找到 Microsoft Edge WebView2 运行库，本程序需要它来显示窗口。\n\n请从微软官方网站下载安装，然后重新打开本程序：\nhttps://developer.microsoft.com/microsoft-edge/webview2/",
                 "Microsoft Edge WebView2 Runtime was not found. This app needs it to show its window.\n\nInstall it from Microsoft, then open the app again:\nhttps://developer.microsoft.com/microsoft-edge/webview2/"),
-    "running": ("程序已经在运行，但没有找到它的窗口。请稍后再试；仍然不行时，在任务管理器里结束 Agent Tree Viewer 后重新打开。",
-                "The app is already running, but its window was not found. Try again shortly. If that does not help, end Agent Tree Viewer in Task Manager and open it again."),
+    "running": ("程序已经在运行，但没有找到它的窗口。请稍后再试；仍然不行时，在任务管理器里结束 Claude Subagent Tree 后重新打开。",
+                "The app is already running, but its window was not found. Try again shortly. If that does not help, end Claude Subagent Tree in Task Manager and open it again."),
 }
-log = logging.getLogger("agent_tree_viewer")
+log = logging.getLogger("claude_subagent_tree")
 
 
 def data_dir() -> Path:
-    override = os.environ.get("AGENT_TREE_VIEWER_HOME")
+    override = os.environ.get("CLAUDE_SUBAGENT_TREE_HOME")
     if override:
         return Path(override).resolve()
     base = Path(os.environ.get("LOCALAPPDATA") or Path.home())
-    home, old = base / "AgentTreeViewer", base / "AgentTalkViewer"  # 0.1.0 叫 Agent Talk Viewer
-    if old.is_dir() and not home.exists():
+    home = base / "ClaudeSubagentTree"
+    old = next((base / n for n in ("AgentTreeViewer", "AgentTalkViewer") if (base / n).is_dir()), None)  # 0.1.1 和 0.1.0 的名字
+    if old and not home.exists():
         try:
             old.rename(home)
         except OSError:  # 旧版还开着，或刚关闭、文件还没有放开：这次先用原来的文件夹，下次启动再改名
@@ -67,7 +69,7 @@ def data_dir() -> Path:
 
 def ui_dir() -> Path:
     # PyInstaller 打包后资源在 _MEIPASS 下
-    base = Path(getattr(sys, "_MEIPASS", "")) / "agent_tree_viewer" if getattr(sys, "frozen", False) else Path(__file__).parent
+    base = Path(getattr(sys, "_MEIPASS", "")) / "claude_subagent_tree" if getattr(sys, "frozen", False) else Path(__file__).parent
     return base / "ui"
 
 
@@ -158,6 +160,12 @@ class Api:
 
     def agent_step(self, disc_id: str, agent_id: str, use_id: str, full: bool = False) -> Any:
         return self._guard(self._core.agent_step, disc_id, agent_id, use_id, full)
+
+    def rules(self, disc_id: str | None = None) -> Any:
+        return self._guard(self._core.rules, disc_id)
+
+    def usage(self, disc_id: str | None = None) -> Any:
+        return self._guard(self._core.usage, disc_id)
 
     def discussion_files(self, disc_id: str) -> Any:
         return self._guard(self._core.discussion_files, disc_id)
@@ -276,7 +284,7 @@ def webview2_installed() -> bool:
 
 
 class Instance:
-    """同一个数据目录只运行一个程序；用 AGENT_TREE_VIEWER_HOME 指定了其他目录的互不影响。"""
+    """同一个数据目录只运行一个程序；用 CLAUDE_SUBAGENT_TREE_HOME 指定了其他目录的互不影响。"""
 
     def __init__(self, home: Path) -> None:
         folder = os.path.normcase(os.path.realpath(home)).encode("utf-8", "surrogatepass")
@@ -419,8 +427,34 @@ def page_guard() -> Callable[[Any, Any], None]:
     return check
 
 
+def page_text(home: Path, seconds: float = 40) -> str:
+    """在隐藏的窗口里打开界面，返回左侧按钮上的文字；界面没有启动时为空。
+
+    pywebview 注入的脚本与界面脚本共用全局名字，重名时整个界面是空白的，只有真正打开才能发现。
+    """
+    class Quiet(Api):
+        def models(self, agent: str) -> Any:  # 检查时不运行命令行工具
+            return {"failed": agent}
+
+    api, found = Quiet(Core(index=SessionIndex(cache=home / "index.json")), home / "prefs.json"), [""]
+    window = webview.create_window(APP_NAME, (ui_dir() / "index.html").as_uri(), js_api=api, hidden=True)
+    assert window is not None
+    api._window = window
+
+    def look() -> None:
+        deadline = time.monotonic() + seconds
+        while not found[0] and time.monotonic() < deadline:
+            time.sleep(0.3)
+            if window.events.loaded.is_set():
+                found[0] = window.evaluate_js("document.getElementById('usage').innerText") or ""
+        window.destroy()
+
+    webview.start(look, gui="edgechromium", private_mode=False, storage_path=str(home / "webview"))
+    return found[0]
+
+
 def self_check(report: Path) -> None:
-    """打包后检查用：确认界面文件和窗口组件都能载入，不显示窗口，也不读写数据目录。"""
+    """打包后检查用：确认界面文件和窗口组件都能载入，界面能启动。不显示窗口，也不读写数据目录。"""
     import importlib.util
 
     import webview.platforms.edgechromium  # noqa: F401  会载入 .NET 和 WebView2 的 DLL
@@ -428,7 +462,12 @@ def self_check(report: Path) -> None:
     if importlib.util.find_spec("webview.platforms.winforms") is None:
         raise ImportError("缺少 webview.platforms.winforms")
     ui = sorted(p.relative_to(ui_dir()).as_posix() for p in ui_dir().rglob("*") if p.is_file())
-    runner.write_json(report, {"version": __version__, "ui": ui})
+    page = None  # 没有 WebView2 时无法检查界面
+    if webview2_installed():
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+            page = page_text(Path(tmp))
+    runner.write_json(report, {"version": __version__, "ui": ui, "page": page})
+    quit_now()
 
 
 def quit_now() -> None:
@@ -442,7 +481,7 @@ def quit_now() -> None:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(prog="agent-tree-viewer", description="查看 Claude、Codex 与 agy 之间的讨论内容和产出文件")
+    parser = argparse.ArgumentParser(prog="claude-subagent-tree", description="查看 Claude Code 的对话、各层子代理和 token 用量")
     parser.add_argument("--debug", action="store_true", help="允许打开开发者工具")
     parser.add_argument("--self-check", type=Path, metavar="FILE", help="检查程序文件是否完整，把结果写入 FILE，不显示窗口")
     args = parser.parse_args()
@@ -450,7 +489,7 @@ def main() -> None:
         self_check(args.self_check)
         return
     if os.name == "nt":  # 让任务栏显示本程序的图标，而不是归到 Python 名下
-        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("Godwolfs.AgentTreeViewer")
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("Godwolfs.ClaudeSubagentTree")
     if not webview2_installed():
         alert("webview")
         return

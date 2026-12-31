@@ -47,9 +47,10 @@ def epoch(stamp: Any) -> float | None:
     if not isinstance(stamp, str) or not stamp:
         return None
     try:
-        return datetime.fromisoformat(stamp.replace("Z", "+00:00")).timestamp()
+        at = datetime.fromisoformat(stamp.replace("Z", "+00:00")).timestamp()
     except (ValueError, OSError, OverflowError):
         return None
+    return at if 86400 <= at < 32503680000 else None  # 1970 年以前和 3000 年以后的，Windows 换算不成本地日期，当作没有时间
 
 
 def read_json(path: Path) -> dict[str, Any]:

@@ -8,9 +8,9 @@ from types import SimpleNamespace
 import pytest
 from conftest import FAKE, codex_events
 
-from agent_tree_viewer import agents, runner
-from agent_tree_viewer.core import Core
-from agent_tree_viewer.sessions import SessionIndex
+from claude_subagent_tree import agents, runner
+from claude_subagent_tree.core import Core
+from claude_subagent_tree.sessions import SessionIndex
 
 
 @pytest.fixture
@@ -230,7 +230,7 @@ def test_cancel_reports_a_process_it_cannot_confirm(core, home, monkeypatch):
     disc = core.send({"targets": ["codex"], "prompt": "慢"}, home / "ws")["discussion"]
     key = core.discussions[disc]["jobs"][0]
     with monkeypatch.context() as patch:
-        patch.setattr("agent_tree_viewer.runner.cancel_job", lambda d: False)
+        patch.setattr("claude_subagent_tree.runner.cancel_job", lambda d: False)
         assert core.cancel(key) == {"ok": False, "code": "unsure"}
     assert core.jobs[key]["status"] == "running"
     assert core.cancel(key) == {"ok": True}

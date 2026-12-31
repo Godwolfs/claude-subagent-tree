@@ -6,11 +6,11 @@ from types import SimpleNamespace
 
 import pytest
 from conftest import agy_events, codex_events
-from test_agents import team  # noqa: F401
+from test_agents import hook, team  # noqa: F401
 from test_core import core_for, line, use
 
-from agent_tree_viewer import export
-from agent_tree_viewer import main as app
+from claude_subagent_tree import export
+from claude_subagent_tree import main as app
 
 
 def made(result):
@@ -36,6 +36,15 @@ def test_messages_only_leaves_out_commands_and_reasoning(home, team):  # noqa: F
     for text in (full, said):
         assert "甲的结论" in text and "## 甲 → 乙（第 3 层）" in text and "细查" in text
         assert "out.md`" in text  # 产生的文件
+
+
+def test_hooks_are_exported_with_the_steps(home, team):  # noqa: F811
+    with (team / "agent-a1.jsonl").open("a", encoding="utf-8") as fh:
+        fh.write(hook("00:30", "hook_success", "PostToolUse:Bash", "u1", "h1", command="remind.ps1", stdout="请用中文", exitCode=0) + "\n")
+    core = core_for(home)
+    full, said = (made(export.agent(core, "sid-9", "a1", steps, "zh"))[1] for steps in (True, False))
+    assert "**Hook · PostToolUse:Bash**" in full and "remind.ps1" in full and "请用中文" in full
+    assert "Hook" not in said
 
 
 def test_main_session_export(home, team):  # noqa: F811
