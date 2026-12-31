@@ -1,4 +1,4 @@
-# Agent Talk Viewer
+# Agent Tree Viewer
 
 [English](README.md) | [简体中文](README.zh-CN.md)
 
@@ -7,6 +7,8 @@
 这些内容分散在很多日志文件里。这个程序按会话重新拼好，显示谁派出了谁，并列出生成的文件。
 
 ![轮次对照](docs/images/rounds.png)
+
+> 0.1.0 版叫 Agent Talk Viewer，从 0.1.1 起改为现在的名字。直接安装新版即可，设置和阅读位置会保留。
 
 > 本项目是非官方社区项目，与 Anthropic、OpenAI、Google 无关联，也未获其认可。
 
@@ -38,17 +40,17 @@
 
 需要 Windows 10（1809）或更新版本，以及 [WebView2 运行库](https://developer.microsoft.com/microsoft-edge/webview2/)，Windows 11 已自带。
 
-从 [Releases](https://github.com/Godwolfs/agent-talk-viewer/releases) 下载：
+从 [Releases](https://github.com/Godwolfs/agent-tree-viewer/releases) 下载：
 
-- `AgentTalkViewer-x.y.z-Setup.exe`：安装包，只为当前用户安装，不需要管理员权限。会加入开始菜单，并在桌面创建快捷方式（安装时可以取消）。
-- `AgentTalkViewer-x.y.z-portable.zip`：免安装版，解压后运行 `AgentTalkViewer.exe`，不创建快捷方式。
+- `AgentTreeViewer-x.y.z-Setup.exe`：安装包，只为当前用户安装，不需要管理员权限。会加入开始菜单，并在桌面创建快捷方式（安装时可以取消）。
+- `AgentTreeViewer-x.y.z-portable.zip`：免安装版，解压后运行 `AgentTreeViewer.exe`，不创建快捷方式。
 
 GitHub 上的“Source code (zip)”和“Download ZIP”只有源码，不是可以直接运行的程序。想从源码运行，或者还没有发布版本时，请安装 [uv](https://docs.astral.sh/uv/) 0.12.4 或更新版本，再执行：
 
 ```bash
-git clone https://github.com/Godwolfs/agent-talk-viewer.git
-cd agent-talk-viewer
-uv run --no-dev agent-talk-viewer
+git clone https://github.com/Godwolfs/agent-tree-viewer.git
+cd agent-tree-viewer
+uv run --no-dev agent-tree-viewer
 ```
 
 程序没有代码签名，首次运行时 Windows SmartScreen 可能会提示。
@@ -65,7 +67,7 @@ uv run --no-dev agent-talk-viewer
 
 通过其他 MCP 服务器发起的调用，只要名称里含有 `codex`、`agy`、`antigravity` 或 `gemini`，就从 Claude 会话记录还原，细节会少一些。
 
-查看时不会改动这些记录，程序也不上传任何统计数据。它自己的设置、索引和日志放在 `%LOCALAPPDATA%\AgentTalkViewer`，卸载后仍会保留，不需要时可以删除这个文件夹。从本程序发给 GPT、Gemini 的消息和回复，分别存在 `~/.codex-cli-mcp/jobs` 和 `~/.agy-cli-mcp/jobs`。
+查看时不会改动这些记录，程序也不上传任何统计数据。它自己的设置、索引和日志放在 `%LOCALAPPDATA%\AgentTreeViewer`，卸载后仍会保留，不需要时可以删除这个文件夹。从本程序发给 GPT、Gemini 的消息和回复，分别存在 `~/.codex-cli-mcp/jobs` 和 `~/.agy-cli-mcp/jobs`。
 
 ## 谁能看到什么
 
@@ -97,13 +99,13 @@ GPT 和 Gemini 之间不直接通信。Claude 分别向它们提问，每一方�
 
 ```bash
 uv sync
-uv run agent-talk-viewer
+uv run agent-tree-viewer
 uv run pytest
 ```
 
 请用 uv 0.12.4 或更新版本：旧版在 Windows 上创建的 `pythonw.exe` 其实是控制台程序，启动时会多出一个黑框（[uv #19226](https://github.com/astral-sh/uv/issues/19226)）。升级 uv 后要删掉 `.venv` 重新执行 `uv sync`。
 
-程序只运行一个，再次启动会切到已有窗口。开发时想另开一份，把环境变量 `AGENT_TALK_VIEWER_HOME` 指向另一个文件夹。
+程序只运行一个，再次启动会切到已有窗口。开发时想另开一份，把环境变量 `AGENT_TREE_VIEWER_HOME` 指向另一个文件夹。
 
 打包方法见 [CONTRIBUTING.md](CONTRIBUTING.md)。
 

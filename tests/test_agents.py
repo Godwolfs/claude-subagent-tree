@@ -10,9 +10,9 @@ from datetime import UTC, datetime
 import pytest
 from test_core import core_for, line, use
 
-from agent_talk_viewer import files, sessions
-from agent_talk_viewer.core import Core, epoch
-from agent_talk_viewer.sessions import SessionIndex
+from agent_tree_viewer import files, sessions
+from agent_tree_viewer.core import Core, epoch
+from agent_tree_viewer.sessions import SessionIndex
 
 
 def text(value):
@@ -378,7 +378,7 @@ def test_first_scan_shows_recent_sessions_early(home, monkeypatch):
             os.utime(f, (1000 + n, 1000 + n))
         os.utime(home / "claude" / "projects" / "p" / f"n{n}.jsonl", (1000 + n, 1000 + n))
     clock = iter(range(0, 1000, 2))
-    monkeypatch.setattr("agent_talk_viewer.sessions.time.monotonic", lambda: next(clock))
+    monkeypatch.setattr("agent_tree_viewer.sessions.time.monotonic", lambda: next(clock))
     index, seen = SessionIndex(root=home / "claude" / "projects"), []
     index.refresh(tick=lambda: seen.append(len(index.files)))
     assert seen == [1, 2, 6, 6, 6, 6] and index.ready  # 主会话读完时，子代理也都登记上了
@@ -447,7 +447,7 @@ def test_large_results_are_packed():
     import base64
     import zlib
 
-    from agent_talk_viewer.main import pack
+    from agent_tree_viewer.main import pack
 
     small, large = {"a": "短"}, {"a": "长" * 100_000}
     assert pack(small) is small
@@ -495,7 +495,7 @@ def test_one_malformed_line_does_not_stop_reading(home, broken):
 
 
 def test_drive_root_has_a_name():
-    from agent_talk_viewer.core import folder_name
+    from agent_tree_viewer.core import folder_name
 
     assert [folder_name(p) for p in ("E:\\", "E:\\a\\b\\", None)] == ["E:\\", "b", "?"]
 

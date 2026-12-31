@@ -15,7 +15,7 @@ import build  # noqa: E402
 import check  # noqa: E402
 import notices  # noqa: E402
 
-COMMAND = [sys.executable, "-m", "agent_talk_viewer"]
+COMMAND = [sys.executable, "-m", "agent_tree_viewer"]
 
 
 @pytest.fixture
@@ -58,7 +58,7 @@ def test_missing_python_license_stops_the_build(licenses, tmp_path):
 def test_bundled_files_are_traced_to_their_package(licenses):
     site = Path(sysconfig.get_paths()["purelib"])
     pytest_file = str(metadata.distribution("pytest").locate_file("pytest/__init__.py"))
-    sources = [pytest_file, str(ROOT / "src" / "agent_talk_viewer" / "main.py"), sys.executable]
+    sources = [pytest_file, str(ROOT / "src" / "agent_tree_viewer" / "main.py"), sys.executable]
     assert notices.bundled_distributions(sources) == {"pytest"}
     assert re.search(r"^pytest \d", notices.build(sources, folder=licenses), re.MULTILINE)  # 依赖列表之外、实际打包进去的也要有许可
     with pytest.raises(notices.MissingLicense, match="unknown.py"):
@@ -84,7 +84,7 @@ def test_package_check_passes_on_the_source(tmp_path):
 
 
 def test_package_check_finds_problems(tmp_path, monkeypatch):
-    with pytest.raises(check.CheckFailed, match="AgentTalkViewer.exe"):
+    with pytest.raises(check.CheckFailed, match="AgentTreeViewer.exe"):
         check.check(tmp_path)
     broken = [sys.executable, "-c", "import sys; sys.exit(3)"]
     for step in (check.check_start, check.check_job, check.check_scan):

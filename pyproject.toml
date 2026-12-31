@@ -3,7 +3,7 @@ requires = ["hatchling>=1.25"]
 build-backend = "hatchling.build"
 
 [project]
-name = "agent-talk-viewer"
+name = "agent-tree-viewer"
 dynamic = ["version"]
 description = "Lightweight Windows desktop app that shows what Claude Code, Codex and Antigravity (agy) said to each other through MCP, and which files they produced."
 readme = "README.md"
@@ -24,16 +24,16 @@ classifiers = [
 dependencies = ["pywebview>=6,<7"]
 
 [project.gui-scripts]
-agent-talk-viewer = "agent_talk_viewer.__main__:run"
+agent-tree-viewer = "agent_tree_viewer.__main__:run"
 
 [dependency-groups]
 dev = ["pytest>=8", "ruff>=0.6", "pyinstaller>=6.10"]
 
 [tool.hatch.version]
-path = "src/agent_talk_viewer/__init__.py"
+path = "src/agent_tree_viewer/__init__.py"
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/agent_talk_viewer"]
+packages = ["src/agent_tree_viewer"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

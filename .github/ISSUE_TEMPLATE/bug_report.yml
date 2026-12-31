@@ -13,11 +13,11 @@ body:
     id: versions
     attributes:
       label: Versions
-      placeholder: Agent Talk Viewer 0.1.0, Windows 11
+      placeholder: Agent Tree Viewer 0.1.1, Windows 11
     validations:
       required: true
   - type: textarea
     id: log
     attributes:
       label: Log
-      description: Relevant lines from app.log in %LOCALAPPDATA%\AgentTalkViewer (app.previous.log if you have restarted the app since), with private content removed.
+      description: Relevant lines from app.log in %LOCALAPPDATA%\AgentTreeViewer (app.previous.log if you have restarted the app since), with private content removed.

@@ -1,4 +1,4 @@
-# Agent Talk Viewer
+# Agent Tree Viewer
 
 [English](README.md) | [简体中文](README.zh-CN.md)
 
@@ -7,6 +7,8 @@
 These exchanges are spread over many log files. This app puts each session back together, shows who started whom, and lists the files that were produced.
 
 ![Rounds view](docs/images/rounds.png)
+
+> Version 0.1.0 was called Agent Talk Viewer. Install the new version over it; your settings and reading positions are kept.
 
 > This is an unofficial community project. It is not affiliated with or endorsed by Anthropic, OpenAI or Google.
 
@@ -38,17 +40,17 @@ These exchanges are spread over many log files. This app puts each session back 
 
 Requires Windows 10 (1809) or later and the [WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/), which Windows 11 already includes.
 
-Download from [Releases](https://github.com/Godwolfs/agent-talk-viewer/releases):
+Download from [Releases](https://github.com/Godwolfs/agent-tree-viewer/releases):
 
-- `AgentTalkViewer-x.y.z-Setup.exe`: installer for the current user, no administrator rights needed. It adds a Start menu entry and, unless you clear the option, a desktop shortcut.
-- `AgentTalkViewer-x.y.z-portable.zip`: unzip and run `AgentTalkViewer.exe`. It does not create shortcuts.
+- `AgentTreeViewer-x.y.z-Setup.exe`: installer for the current user, no administrator rights needed. It adds a Start menu entry and, unless you clear the option, a desktop shortcut.
+- `AgentTreeViewer-x.y.z-portable.zip`: unzip and run `AgentTreeViewer.exe`. It does not create shortcuts.
 
 "Source code (zip)" and the "Download ZIP" button on GitHub contain only the source, not the program. To run from source, or when no release is listed yet, install [uv](https://docs.astral.sh/uv/) 0.12.4 or later and run:
 
 ```bash
-git clone https://github.com/Godwolfs/agent-talk-viewer.git
-cd agent-talk-viewer
-uv run --no-dev agent-talk-viewer
+git clone https://github.com/Godwolfs/agent-tree-viewer.git
+cd agent-tree-viewer
+uv run --no-dev agent-tree-viewer
 ```
 
 The files are not code-signed, so Windows SmartScreen may show a warning the first time.
@@ -65,7 +67,7 @@ If you set `CLAUDE_CONFIG_DIR`, `CODEX_CLI_MCP_HOME` or `AGY_CLI_MCP_HOME`, the 
 
 Calls made through other MCP servers whose name contains `codex`, `agy`, `antigravity` or `gemini` are rebuilt from the Claude session, with less detail.
 
-Viewing never changes these records, and the app sends no telemetry. Its own settings, index and log are in `%LOCALAPPDATA%\AgentTalkViewer`; uninstalling keeps that folder, and you can delete it. Messages you send to GPT or Gemini from the app, and their replies, are stored in `~/.codex-cli-mcp/jobs` and `~/.agy-cli-mcp/jobs`.
+Viewing never changes these records, and the app sends no telemetry. Its own settings, index and log are in `%LOCALAPPDATA%\AgentTreeViewer`; uninstalling keeps that folder, and you can delete it. Messages you send to GPT or Gemini from the app, and their replies, are stored in `~/.codex-cli-mcp/jobs` and `~/.agy-cli-mcp/jobs`.
 
 ## Who sees what
 
@@ -97,13 +99,13 @@ Continuing a thread that Claude started adds to that same thread, so Claude will
 
 ```bash
 uv sync
-uv run agent-talk-viewer
+uv run agent-tree-viewer
 uv run pytest
 ```
 
 Use uv 0.12.4 or later. On Windows, the `pythonw.exe` that older versions create is a console program, so an extra console window opens with the app ([uv #19226](https://github.com/astral-sh/uv/issues/19226)). After upgrading uv, delete `.venv` and run `uv sync` again.
 
-Only one copy runs at a time; starting it again brings its window to the front. To run a second copy while developing, point `AGENT_TALK_VIEWER_HOME` to another folder.
+Only one copy runs at a time; starting it again brings its window to the front. To run a second copy while developing, point `AGENT_TREE_VIEWER_HOME` to another folder.
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for building the packages.
 

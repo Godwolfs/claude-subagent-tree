@@ -9,8 +9,8 @@ from conftest import agy_events, codex_events
 from test_agents import team  # noqa: F401
 from test_core import core_for, line, use
 
-from agent_talk_viewer import export
-from agent_talk_viewer import main as app
+from agent_tree_viewer import export
+from agent_tree_viewer import main as app
 
 
 def made(result):

@@ -5,12 +5,12 @@
 
 [Setup]
 AppId={{7E1C0B5A-2C0F-4A57-9C55-0D5B1C3E9A41}
-AppName=Agent Talk Viewer
+AppName=Agent Tree Viewer
 AppVersion={#AppVersion}
 AppPublisher=Godwolfs
-AppPublisherURL=https://github.com/Godwolfs/agent-talk-viewer
-DefaultDirName={autopf}\AgentTalkViewer
-DefaultGroupName=Agent Talk Viewer
+AppPublisherURL=https://github.com/Godwolfs/agent-tree-viewer
+DefaultDirName={autopf}\AgentTreeViewer
+DefaultGroupName=Agent Tree Viewer
 DisableProgramGroupPage=yes
 PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
@@ -18,9 +18,9 @@ ArchitecturesInstallIn64BitMode=x64compatible
 MinVersion=10.0.17763
 LicenseFile=..\LICENSE
 OutputDir=..\dist
-OutputBaseFilename=AgentTalkViewer-{#AppVersion}-Setup
-SetupIconFile=..\src\agent_talk_viewer\ui\app.ico
-UninstallDisplayIcon={app}\AgentTalkViewer.exe
+OutputBaseFilename=AgentTreeViewer-{#AppVersion}-Setup
+SetupIconFile=..\src\agent_tree_viewer\ui\app.ico
+UninstallDisplayIcon={app}\AgentTreeViewer.exe
 Compression=lzma2/max
 SolidCompression=yes
 WizardStyle=modern
@@ -31,7 +31,7 @@ ShowLanguageDialog=auto
 Name: "en"; MessagesFile: "compiler:Default.isl"
 ; 简体中文翻译不随 Inno Setup 主程序提供，这里只翻译本程序自己的文字
 [CustomMessages]
-en.NeedWebView=Microsoft Edge WebView2 Runtime was not found. Agent Talk Viewer needs it to show its window.%n未找到 WebView2 运行库，本程序需要它来显示窗口。%n%nhttps://developer.microsoft.com/microsoft-edge/webview2/
+en.NeedWebView=Microsoft Edge WebView2 Runtime was not found. Agent Tree Viewer needs it to show its window.%n未找到 WebView2 运行库，本程序需要它来显示窗口。%n%nhttps://developer.microsoft.com/microsoft-edge/webview2/
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"
@@ -39,16 +39,20 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 [InstallDelete]
 ; 升级时清掉旧版本的依赖文件
 Type: filesandordirs; Name: "{app}\_internal"
+; 0.1.0 叫 Agent Talk Viewer，覆盖安装时会沿用它的文件夹，这里清掉旧名字的程序和快捷方式
+Type: files; Name: "{app}\AgentTalkViewer.exe"
+Type: files; Name: "{autoprograms}\Agent Talk Viewer.lnk"
+Type: files; Name: "{autodesktop}\Agent Talk Viewer.lnk"
 
 [Files]
-Source: "..\dist\AgentTalkViewer\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "..\dist\AgentTreeViewer\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
-Name: "{autoprograms}\Agent Talk Viewer"; Filename: "{app}\AgentTalkViewer.exe"; AppUserModelID: "Godwolfs.AgentTalkViewer"
-Name: "{autodesktop}\Agent Talk Viewer"; Filename: "{app}\AgentTalkViewer.exe"; AppUserModelID: "Godwolfs.AgentTalkViewer"; Tasks: desktopicon
+Name: "{autoprograms}\Agent Tree Viewer"; Filename: "{app}\AgentTreeViewer.exe"; AppUserModelID: "Godwolfs.AgentTreeViewer"
+Name: "{autodesktop}\Agent Tree Viewer"; Filename: "{app}\AgentTreeViewer.exe"; AppUserModelID: "Godwolfs.AgentTreeViewer"; Tasks: desktopicon
 
 [Run]
-Filename: "{app}\AgentTalkViewer.exe"; Description: "{cm:LaunchProgram,Agent Talk Viewer}"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\AgentTreeViewer.exe"; Description: "{cm:LaunchProgram,Agent Tree Viewer}"; Flags: nowait postinstall skipifsilent
 
 [Code]
 const

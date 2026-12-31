@@ -1,9 +1,10 @@
 name: Release
 
-# 推送 v 开头的标签时构建安装包和免安装 zip，并生成草稿版本，由人检查后再发布
+# 推送 v 开头的标签时构建安装包和免安装 zip，并生成草稿版本，由人检查后再发布；手动运行时只构建和检查
 on:
   push:
     tags: ["v*"]
+  workflow_dispatch:
 
 permissions:
   contents: write
@@ -21,17 +22,50 @@ jobs:
       - run: uv sync --locked
       - run: uv run pytest -q
       - name: Check that the tag matches the version
+        if: github.ref_type == 'tag'
         shell: bash
-        run: test "v$(uv run python -c 'import agent_talk_viewer as a; print(a.__version__)')" = "$GITHUB_REF_NAME"
+        run: test "v$(uv run python -c 'import agent_tree_viewer as a; print(a.__version__)')" = "$GITHUB_REF_NAME"
       - run: uv run python packaging/build.py
       - name: Check the portable zip
         shell: bash
-        run: uv run python packaging/check.py dist/AgentTalkViewer-*-portable.zip
+        run: uv run python packaging/check.py dist/AgentTreeViewer-*-portable.zip
+      - name: Check installing over version 0.1.0 and uninstalling
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          function Setup($file) {
+            $p = Start-Process $file -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -Wait -PassThru
+            if ($p.ExitCode) { throw "$file 退出码 $($p.ExitCode)" }
+          }
+          function Expect($path, $exists) {
+            if ((Test-Path $path) -ne $exists) { throw "$path 应该$($exists ? '存在' : '不存在')" }
+          }
+          gh release download v0.1.0 -p '*-Setup.exe' -D old
+          $app = "$env:LOCALAPPDATA\Programs\AgentTalkViewer"  # 覆盖安装时沿用旧版的文件夹
+          $menu, $desktop = [Environment]::GetFolderPath('Programs'), [Environment]::GetFolderPath('Desktop')
+          Setup (Get-Item old\*.exe).FullName
+          Expect "$app\AgentTalkViewer.exe" $true
+          Expect "$desktop\Agent Talk Viewer.lnk" $true
+          Setup (Get-Item dist\*-Setup.exe).FullName
+          Expect "$app\AgentTalkViewer.exe" $false
+          foreach ($folder in $menu, $desktop) {
+            Expect "$folder\Agent Talk Viewer.lnk" $false
+            Expect "$folder\Agent Tree Viewer.lnk" $true
+          }
+          Start-Process "$app\AgentTreeViewer.exe" -ArgumentList '--self-check', "$PWD\report.json" -Wait
+          Get-Content report.json
+          Setup "$app\unins000.exe"
+          Start-Sleep 5  # 卸载程序最后由一个临时副本删除自己
+          Expect $app $false
+          Expect "$desktop\Agent Tree Viewer.lnk" $false
       - name: Create draft release
+        if: github.ref_type == 'tag'
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           cd dist
-          sha256sum AgentTalkViewer-*-Setup.exe AgentTalkViewer-*-portable.zip > SHA256SUMS.txt
-          gh release create "$GITHUB_REF_NAME" AgentTalkViewer-*-Setup.exe AgentTalkViewer-*-portable.zip SHA256SUMS.txt --draft --title "$GITHUB_REF_NAME" --generate-notes
+          sha256sum AgentTreeViewer-*-Setup.exe AgentTreeViewer-*-portable.zip > SHA256SUMS.txt
+          gh release create "$GITHUB_REF_NAME" AgentTreeViewer-*-Setup.exe AgentTreeViewer-*-portable.zip SHA256SUMS.txt --draft --title "$GITHUB_REF_NAME" --generate-notes

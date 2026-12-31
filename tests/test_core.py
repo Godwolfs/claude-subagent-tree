@@ -4,8 +4,8 @@ import os
 import pytest
 from conftest import agy_events, codex_events
 
-from agent_talk_viewer.core import Core
-from agent_talk_viewer.sessions import SessionIndex
+from agent_tree_viewer.core import Core
+from agent_tree_viewer.sessions import SessionIndex
 
 
 def line(kind, at, content, **extra):

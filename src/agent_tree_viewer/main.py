@@ -27,7 +27,7 @@ from . import __version__, agents, export, files, runner
 from .core import Core
 from .sessions import SessionIndex
 
-APP_NAME = "Agent Talk Viewer"
+APP_NAME = "Agent Tree Viewer"
 PREFS: dict[str, tuple[Any, tuple[Any, ...]]] = {  # 设置项：(默认值, 可选值)
     "lang": ("auto", ("auto", "zh", "en")),
     "theme": ("auto", ("auto", "light", "dark")),
@@ -45,20 +45,29 @@ WINDOW, WINDOW_MIN = (1360, 860), (820, 520)  # 默认和最小的窗口大小�
 ALERTS = {  # 窗口还没有或无法建立时，用系统对话框显示：(中文, 英文)
     "webview": ("没有找到 Microsoft Edge WebView2 运行库，本程序需要它来显示窗口。\n\n请从微软官方网站下载安装，然后重新打开本程序：\nhttps://developer.microsoft.com/microsoft-edge/webview2/",
                 "Microsoft Edge WebView2 Runtime was not found. This app needs it to show its window.\n\nInstall it from Microsoft, then open the app again:\nhttps://developer.microsoft.com/microsoft-edge/webview2/"),
-    "running": ("程序已经在运行，但没有找到它的窗口。请稍后再试；仍然不行时，在任务管理器里结束 Agent Talk Viewer 后重新打开。",
-                "The app is already running, but its window was not found. Try again shortly. If that does not help, end Agent Talk Viewer in Task Manager and open it again."),
+    "running": ("程序已经在运行，但没有找到它的窗口。请稍后再试；仍然不行时，在任务管理器里结束 Agent Tree Viewer 后重新打开。",
+                "The app is already running, but its window was not found. Try again shortly. If that does not help, end Agent Tree Viewer in Task Manager and open it again."),
 }
-log = logging.getLogger("agent_talk_viewer")
+log = logging.getLogger("agent_tree_viewer")
 
 
 def data_dir() -> Path:
-    override = os.environ.get("AGENT_TALK_VIEWER_HOME")
-    return Path(override).resolve() if override else Path(os.environ.get("LOCALAPPDATA") or Path.home()) / "AgentTalkViewer"
+    override = os.environ.get("AGENT_TREE_VIEWER_HOME")
+    if override:
+        return Path(override).resolve()
+    base = Path(os.environ.get("LOCALAPPDATA") or Path.home())
+    home, old = base / "AgentTreeViewer", base / "AgentTalkViewer"  # 0.1.0 叫 Agent Talk Viewer
+    if old.is_dir() and not home.exists():
+        try:
+            old.rename(home)
+        except OSError:  # 旧版还开着，或刚关闭、文件还没有放开：这次先用原来的文件夹，下次启动再改名
+            return home if home.exists() else old
+    return home
 
 
 def ui_dir() -> Path:
     # PyInstaller 打包后资源在 _MEIPASS 下
-    base = Path(getattr(sys, "_MEIPASS", "")) / "agent_talk_viewer" if getattr(sys, "frozen", False) else Path(__file__).parent
+    base = Path(getattr(sys, "_MEIPASS", "")) / "agent_tree_viewer" if getattr(sys, "frozen", False) else Path(__file__).parent
     return base / "ui"
 
 
@@ -267,10 +276,11 @@ def webview2_installed() -> bool:
 
 
 class Instance:
-    """同一个数据目录只运行一个程序；用 AGENT_TALK_VIEWER_HOME 指定了其他目录的互不影响。"""
+    """同一个数据目录只运行一个程序；用 AGENT_TREE_VIEWER_HOME 指定了其他目录的互不影响。"""
 
     def __init__(self, home: Path) -> None:
         folder = os.path.normcase(os.path.realpath(home)).encode("utf-8", "surrogatepass")
+        # 沿用 0.1.0 的前缀：旧版还开着时，切到它的窗口，不会两个程序同时用一个文件夹
         self.name = f"AgentTalkViewer-{hashlib.sha256(folder).hexdigest()[:16]}"
         self._kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
         self._kernel32.CreateMutexW.restype = ctypes.c_void_p
@@ -432,7 +442,7 @@ def quit_now() -> None:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(prog="agent-talk-viewer", description="查看 Claude、Codex 与 agy 之间的讨论内容和产出文件")
+    parser = argparse.ArgumentParser(prog="agent-tree-viewer", description="查看 Claude、Codex 与 agy 之间的讨论内容和产出文件")
     parser.add_argument("--debug", action="store_true", help="允许打开开发者工具")
     parser.add_argument("--self-check", type=Path, metavar="FILE", help="检查程序文件是否完整，把结果写入 FILE，不显示窗口")
     args = parser.parse_args()
@@ -440,7 +450,7 @@ def main() -> None:
         self_check(args.self_check)
         return
     if os.name == "nt":  # 让任务栏显示本程序的图标，而不是归到 Python 名下
-        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("Godwolfs.AgentTalkViewer")
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("Godwolfs.AgentTreeViewer")
     if not webview2_installed():
         alert("webview")
         return

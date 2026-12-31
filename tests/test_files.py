@@ -3,8 +3,8 @@ import os
 
 import pytest
 
-from agent_talk_viewer import files
-from agent_talk_viewer.main import load_prefs
+from agent_tree_viewer import files
+from agent_tree_viewer.main import load_prefs
 
 
 @pytest.fixture

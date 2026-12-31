@@ -19,7 +19,7 @@ from packaging.requirements import Requirement
 
 NAME = "THIRD-PARTY-NOTICES.txt"
 LICENSES = Path(__file__).resolve().parent / "licenses"
-APP = "agent-talk-viewer"
+APP = "agent-tree-viewer"
 # 不是 Python 包、但会打包进去的组件，以及许可文本从哪里取
 COMPONENTS = {
     "Microsoft.Web.WebView2": "NuGet 包 Microsoft.Web.WebView2 里的 LICENSE.txt",
@@ -107,7 +107,7 @@ def build(sources: list[str], *, folder: Path = LICENSES, python: Path | None = 
     if missing:
         raise MissingLicense("缺少第三方许可：\n  " + "\n  ".join(missing))
     line = "=" * 78
-    head = "Agent Talk Viewer includes the third-party software listed below. Each part is covered by its own license.\n"
+    head = "Agent Tree Viewer includes the third-party software listed below. Each part is covered by its own license.\n"
     return head + "".join(f"\n{line}\n{title}\n{line}\n\n" + "\n\n".join(texts) + "\n" for title, texts in sections)
 
 

@@ -4,6 +4,13 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.1.1] - 2026-12-31
+
+### Changed
+
+- Renamed from Agent Talk Viewer to Agent Tree Viewer. The program, the package, the data folder (`%LOCALAPPDATA%\AgentTreeViewer`) and the `AGENT_TREE_VIEWER_HOME` variable use the new name. Settings, the index and reading positions from 0.1.0 are moved to the new folder on the first start.
+- The installer replaces version 0.1.0 and removes its program file and shortcuts.
+
 ## [0.1.0] - 2026-12-31
 
 ### Added

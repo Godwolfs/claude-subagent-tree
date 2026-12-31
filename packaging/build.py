@@ -18,17 +18,17 @@ import check
 import notices
 
 ROOT = Path(__file__).resolve().parent.parent
-VERSION = re.search(r'__version__ = "([^"]+)"', (ROOT / "src/agent_talk_viewer/__init__.py").read_text(encoding="utf-8")).group(1)
+VERSION = re.search(r'__version__ = "([^"]+)"', (ROOT / "src/agent_tree_viewer/__init__.py").read_text(encoding="utf-8")).group(1)
 
 VERSION_INFO = """VSVersionInfo(
   ffi=FixedFileInfo(filevers=({nums}), prodvers=({nums})),
   kids=[
     StringFileInfo([StringTable('040904B0', [
       StringStruct('CompanyName', 'Godwolfs'),
-      StringStruct('FileDescription', 'Agent Talk Viewer'),
+      StringStruct('FileDescription', 'Agent Tree Viewer'),
       StringStruct('FileVersion', '{version}'),
       StringStruct('LegalCopyright', 'MIT License'),
-      StringStruct('ProductName', 'Agent Talk Viewer'),
+      StringStruct('ProductName', 'Agent Tree Viewer'),
       StringStruct('ProductVersion', '{version}')])]),
     VarFileInfo([VarStruct('Translation', [1033, 1200])])
   ]
@@ -62,18 +62,18 @@ def main() -> int:
     notices.build([])  # 先查一遍已知的依赖，缺许可时不用等打包完才发现
     subprocess.run([sys.executable, "-m", "PyInstaller", "packaging/app.spec", "--noconfirm", "--log-level", "WARN"], cwd=ROOT, check=True)
     for name in ("LICENSE", "README.md", "README.zh-CN.md"):
-        shutil.copy2(ROOT / name, dist / "AgentTalkViewer" / name)
+        shutil.copy2(ROOT / name, dist / "AgentTreeViewer" / name)
     bundled = json.loads((build / "bundled.json").read_text(encoding="utf-8"))
-    (dist / "AgentTalkViewer" / notices.NAME).write_text(notices.build(bundled), encoding="utf-8")
-    check.check(dist / "AgentTalkViewer")
-    archive = shutil.make_archive(str(dist / f"AgentTalkViewer-{VERSION}-portable"), "zip", dist, "AgentTalkViewer")
+    (dist / "AgentTreeViewer" / notices.NAME).write_text(notices.build(bundled), encoding="utf-8")
+    check.check(dist / "AgentTreeViewer")
+    archive = shutil.make_archive(str(dist / f"AgentTreeViewer-{VERSION}-portable"), "zip", dist, "AgentTreeViewer")
     print(f"免安装版：{archive}")
     iscc = find_iscc()
     if not iscc:
         print("没有找到 Inno Setup，跳过安装包")
         return 0
     subprocess.run([iscc, "/Qp", f"/DAppVersion={VERSION}", str(ROOT / "packaging" / "installer.iss")], check=True)
-    print(f"安装包：{dist / f'AgentTalkViewer-{VERSION}-Setup.exe'}")
+    print(f"安装包：{dist / f'AgentTreeViewer-{VERSION}-Setup.exe'}")
     return 0
 
 

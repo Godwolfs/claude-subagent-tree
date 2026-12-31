@@ -38,7 +38,7 @@ PARALLEL_FROM = 200_000_000  # 要读的内容超过这么多字节时，用几�
 MAX_WORKERS = 4
 SAVE_EVERY = 60  # 秒；缓存较大，正在使用 Claude 时不必每次有新内容都写一遍
 MALFORMED = (ValueError, TypeError, AttributeError, KeyError)  # 单行记录的结构与预期不符，跳过这一行
-log = logging.getLogger("agent_talk_viewer")
+log = logging.getLogger("agent_tree_viewer")
 _TOOL = re.compile(rb'"mcp__[^"]*(?:codex|agy|antigravity|gemini)[^"]*"', re.IGNORECASE)
 _PASSED = re.compile(rb'"origin":\{"kind":"(?:peer|coordinator)"')  # 代理之间传递的消息
 _RESULT_OF = re.compile(rb'"tool_use_id":"([^"]+)"')
@@ -328,7 +328,7 @@ def _scan_all(todo: list[tuple[str, dict[str, Any], os.stat_result]], workers: i
 
 def _start_worker() -> subprocess.Popen[bytes] | None:
     """启动一个扫描进程；启动不了时返回 None。本程序退出后管道断开，它也会退出。"""
-    me = [sys.executable] if runner.FROZEN else [sys.executable, "-P", "-m", "agent_talk_viewer"]
+    me = [sys.executable] if runner.FROZEN else [sys.executable, "-P", "-m", "agent_tree_viewer"]
     env = os.environ | ({"PYINSTALLER_RESET_ENVIRONMENT": "1"} if runner.FROZEN else {})
     # 不要调低优先级：电脑忙的时候会慢一倍多
     flags = subprocess.CREATE_NO_WINDOW if runner.IS_WINDOWS else 0

@@ -16,10 +16,10 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
 
-from agent_talk_viewer import __version__, runner, sessions  # noqa: E402
+from agent_tree_viewer import __version__, runner, sessions  # noqa: E402
 
-UI = ROOT / "src" / "agent_talk_viewer" / "ui"
-FILES = ("AgentTalkViewer.exe", "LICENSE", "README.md", "README.zh-CN.md", "THIRD-PARTY-NOTICES.txt")
+UI = ROOT / "src" / "agent_tree_viewer" / "ui"
+FILES = ("AgentTreeViewer.exe", "LICENSE", "README.md", "README.zh-CN.md", "THIRD-PARTY-NOTICES.txt")
 
 
 class CheckFailed(Exception):
@@ -27,7 +27,7 @@ class CheckFailed(Exception):
 
 
 def _run(argv: list[str], tmp: Path) -> None:
-    env = {**os.environ, "AGENT_TALK_VIEWER_HOME": str(tmp / "home")}  # 不碰本机正在使用的数据目录
+    env = {**os.environ, "AGENT_TREE_VIEWER_HOME": str(tmp / "home")}  # 不碰本机正在使用的数据目录
     try:
         code = subprocess.run(argv, cwd=tmp, env=env, stdin=subprocess.DEVNULL, timeout=120, check=False,
                               creationflags=subprocess.CREATE_NO_WINDOW).returncode
@@ -85,7 +85,7 @@ def check(app: Path) -> None:
     if lost := [name for name in FILES if not (app / name).is_file() or not (app / name).stat().st_size]:
         raise CheckFailed("缺少文件：" + "、".join(lost))
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
-        command = [str(app / "AgentTalkViewer.exe")]
+        command = [str(app / "AgentTreeViewer.exe")]
         check_start(command, Path(tmp))
         check_job(command, Path(tmp))
         check_scan(command, Path(tmp))
@@ -98,7 +98,7 @@ def main(target: Path) -> None:
         return
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
         shutil.unpack_archive(target, tmp)
-        check(Path(tmp) / "AgentTalkViewer")
+        check(Path(tmp) / "AgentTreeViewer")
 
 
 if __name__ == "__main__":
