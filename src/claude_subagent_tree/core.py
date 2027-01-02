@@ -469,6 +469,10 @@ class Core:
                 item["made"] = [{**f, "kind": kinds[0], "writes": None} for f in found if (kinds := [kind for at, kind in f["writes"] if since < at <= until])]
                 since = until
 
+    def pasted(self, path: str, start: int, index: int) -> str | None:
+        """用户贴在消息里的图片；只读索引里有的会话记录。"""
+        return sessions.pasted(path, start, index) if path in self.index.files else None
+
     def agent_transcript(self, disc_id: str, agent: str, size: str | None = None) -> dict[str, Any]:
         """一个子代理的完整对话，agent 为 main 时是主会话。size 是界面上次拿到的记录大小标记，没有变化时只返回 same。"""
         everyone = {a["id"]: a for a in self.subagents(disc_id)["agents"]}

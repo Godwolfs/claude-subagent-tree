@@ -28,6 +28,7 @@ These exchanges are spread over many log files. This app puts each session back 
 - **Filters.** Show only discussions with GPT, with Gemini, or with both, and within one discussion show only the exchange with one of them. The filter stays at the top while you scroll.
 - **Other sessions.** Claude sessions that never used subagents, GPT or Gemini are left out of the list; pick "Other sessions" to see them. Searching under "All" still covers them.
 - **Sorting and grouping.** Sort the sidebar by last activity, creation time, name, number of subagents or record size, and group it by folder or by date. Groups can be collapsed.
+- **Images.** Image files mentioned in a conversation (PNG, JPEG, GIF, WebP, BMP, ICO, SVG) are shown below the text, as are images you pasted into a message. Click to enlarge, and click again for the original size.
 - **Files.** Every reply lists the files it created, edited or mentioned. Preview them in the side panel, open them in the default app, or show them in File Explorer.
 - **Search** across what you and Claude said, requests to and replies from GPT and Gemini, file paths, and the tasks and results of subagents, with the matching words highlighted (Ctrl+Shift+F).
 - **Previous and next prompt.** The bar above a conversation shows which prompt you are at; use its buttons or Alt+Up and Alt+Down to move between prompts. The strip on the right marks prompts, messages, subagents and other parts of the whole conversation in color; click or drag to go there. Hover over a prompt to see how it and its reply begin.

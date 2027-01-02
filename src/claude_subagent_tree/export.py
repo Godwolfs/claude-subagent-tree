@@ -34,7 +34,7 @@ TEXT = {  # (中文, 英文)
     "bosses": ("派过下级的有 {n} 个", "{n} started others"), "who": ("谁派出了谁", "Who started whom"), "by": ("派出者", "Started by"), "at": ("层", "Level"),
     "gave": ("派出数", "Started"), "whom": ("派出的子代理", "Subagents"), "list": ("全部子代理", "All subagents"),
     "order": ("缩进表示由谁派出，序号是整场会话里第几个派出", "Indentation shows who started each one; numbers are the order in the whole session"),
-    "orphans": ("上级记录不存在", "Parent record missing"), "gives": ("派出 {n} 个", "started {n}"), "task": ("收到的任务", "Task"),
+    "orphans": ("上级记录不存在", "Parent record missing"), "gives": ("派出 {n} 个", "started {n}"), "task": ("收到的任务", "Task"), "shots": ("附 {n} 张图片", "{n} image(s) attached"),
 }
 _FENCE = re.compile(r"( {0,3}(?:(?:[-*+]|\d{1,9}[.)])[ \t]+)*)(`{3,}|~{3,})(.*)")
 _OPEN_HTML = re.compile(r"^( {0,3})<(?=[!?]|(?:script|pre|style|textarea)(?:[\s>]|$))", re.IGNORECASE)
@@ -75,6 +75,10 @@ def block(text: str, kind: str = "") -> str:
     """代码块。围栏比内容里最长的一串反引号还长，内容不会把它提前结束。"""
     fence = "`" * max(3, 1 + max((len(m) for m in re.findall(r"`+", text)), default=0))
     return f"{fence}{kind}\n{text.rstrip()}\n{fence}\n\n"
+
+
+def shots(e: dict[str, Any], t: Callable[..., str]) -> str:
+    return f"*{t('shots', n=len(e['shots']))}*\n\n" if e.get("shots") else ""
 
 
 def body(text: str) -> str:
@@ -165,7 +169,7 @@ def agent(core: Core, disc: str, who: str, steps: bool, lang: str) -> tuple[str,
                 sender = one_line(above) if not it.get("agent") or it["agent"] == info["parent"] else other
                 line, extra = f"{sender} → {me}", t(kind)
             yield "## " + " · ".join(x for x in (line, extra, stamp(at)) if x) + "\n\n"
-            yield body(it.get("prompt") or it.get("text") or it.get("title") or "")
+            yield body(it.get("prompt") or it.get("text") or it.get("title") or "") + shots(it, t)
             if kind == "tool" and it.get("reply") and not it.get("handed"):
                 yield f"**{t('handed')}**\n\n" + body(core.subagent_reply(disc, it["id"])["text"] or it["reply"])
             yield file_list(it.get("made"), t)
@@ -224,7 +228,7 @@ def talk(core: Core, disc: str, only: str, brief: bool, steps: bool, lang: str) 
             if kind == "reply":
                 yield from reply(e, core.jobs.get(job["key"]) if steps else None, t)
                 continue
-            yield body(e["text"])
+            yield body(e["text"]) + shots(e, t)
             if kind == "subagent" and not e.get("handed") and (text := core.subagent_reply(disc, e["id"][2:])["text"]):
                 yield f"**{t('handed')}**\n\n" + body(text)
             yield file_list(e.get("made"), t)

@@ -4,6 +4,17 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.2.1] - 2027-01-02
+
+### Added
+
+- Images in conversations. An image file mentioned in a message (PNG, JPEG, GIF, WebP, BMP, ICO or SVG) is shown below the text, and images you pasted into a message are shown with it. Click an image to enlarge it, and click again for its original size. File lists show a thumbnail for images.
+
+### Fixed
+
+- Messages you sent while Claude was still working were missing from the conversation, the question list, search and exports.
+- Messages that contain only an image were missing.
+
 ## [0.2.0] - 2026-12-31
 
 ### Changed

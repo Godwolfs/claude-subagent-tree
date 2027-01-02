@@ -214,6 +214,12 @@ class Api:
     def preview(self, path: str) -> Any:
         return self._guard(files.preview, path)
 
+    def pictures(self, paths: list[str]) -> Any:
+        return self._guard(lambda: files.pictures(paths[:2000]))
+
+    def pasted(self, path: str, start: int, index: int) -> Any:
+        return self._guard(self._core.pasted, path, start, index)
+
     def open_path(self, path: str) -> Any:
         return self._guard(files.open_path, path)
 

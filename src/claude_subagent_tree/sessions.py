@@ -42,6 +42,9 @@ MALFORMED = (ValueError, TypeError, AttributeError, KeyError)  # 单行记录的
 log = logging.getLogger("claude_subagent_tree")
 _TOOL = re.compile(rb'"mcp__[^"]*(?:codex|agy|antigravity|gemini)[^"]*"', re.IGNORECASE)
 _PASSED = re.compile(rb'"origin":\{"kind":"(?:peer|coordinator)"')  # 代理之间传递的消息
+_QUEUED = re.compile(rb'"origin":\{"kind":"human"')  # Claude 忙碌时用户发来的消息，记成 attachment
+PASTED = {"image/png", "image/jpeg", "image/gif", "image/webp"}
+ONLY_IMAGE = "[Image]"  # 只贴了图片、没有写字的消息
 _HOOK = re.compile(rb'"attachment":\{"type":"(?:hook_|async_hook)|"subtype":"stop_hook_summary"')
 _RESULT_OF = re.compile(rb'"tool_use_id":"([^"]+)"')
 _JOB_ID = re.compile(rb"job_(?:\d{8}-\d{6}_[0-9a-f]{6}|\d{10}_[0-9a-f]{12})(?![0-9a-f])")
@@ -651,6 +654,36 @@ def _user_text(entry: dict[str, Any], content: Any) -> str:
     return text
 
 
+def _said(entry: dict[str, Any]) -> Any:
+    """一条用户消息的内容；不是用户消息时返回 None。Claude 忙碌时发来的消息放在 attachment 里。"""
+    queued = entry.get("attachment")
+    if entry.get("type") == "attachment" and isinstance(queued, dict) and queued.get("type") == "queued_command":
+        return queued.get("prompt") if (queued.get("origin") or {}).get("kind") == "human" else None
+    return (entry.get("message") or {}).get("content") if entry.get("type") == "user" else None
+
+
+def _asked(entry: dict[str, Any], path: str, start: int) -> dict[str, Any] | None:
+    """用户消息的文字，以及贴的图片各在记录的什么位置；没有可显示的内容时返回 None。"""
+    content = _said(entry)
+    shots = [[path, start, i] for i, b in enumerate(content) if isinstance(b, dict) and b.get("type") == "image"] if isinstance(content, list) else []
+    if entry.get("isMeta") or entry.get("isCompactSummary"):
+        return None
+    text = _user_text(entry, content) or (ONLY_IMAGE if shots and not content_text(content).strip() else "")
+    return ({"text": text} | ({"shots": shots} if shots else {})) if text else None
+
+
+def pasted(path: str, start: int, index: int) -> str | None:
+    """用户贴在消息里的一张图片，返回可以直接显示的 data 地址。"""
+    try:
+        with open(path, "rb") as fh:
+            fh.seek(start)
+            source = _said(json.loads(fh.readline()))[index]["source"]
+        kind, data = source["media_type"], source["data"]
+    except (OSError, IndexError, *MALFORMED):
+        return None
+    return f"data:{kind};base64,{data}" if kind in PASTED and isinstance(data, str) else None
+
+
 def _delivered(entry: dict[str, Any]) -> tuple[str, str, str] | None:
     """会话收到的来自其他代理的消息，返回 (类型, 发送方编号, 正文)；不是这类消息时返回 None。
 
@@ -751,8 +784,8 @@ class EventReader(Reader):
             return list(self.events)
 
     def _feed(self, start: int, line: bytes) -> None:
-        passed = _PASSED.search(line) is not None
-        if not passed and b'"type":"assistant"' not in line and b'"type":"user"' not in line:
+        passed, queued = _PASSED.search(line) is not None, _QUEUED.search(line) is not None and b'"type":"queued_command"' in line
+        if not passed and not queued and b'"type":"assistant"' not in line and b'"type":"user"' not in line:
             return
         # 大段工具输出既不是发言也不是派发，跳过以加快读取
         if b'"tool_result"' in line[:4000] and not any(k.encode() in line for k in self._agents):
@@ -763,6 +796,10 @@ class EventReader(Reader):
             return
         if passed and (got := _delivered(entry)):
             self.events.append({"type": got[0], "at": entry.get("timestamp"), "from": got[1], "text": got[2]})
+            return
+        if queued and entry.get("type") == "attachment":
+            if asked := _asked(entry, self.path, start):
+                self.events.append({"type": "user" if self.who == "claude" else "task", "at": entry.get("timestamp"), **asked})
             return
         message = entry.get("message")
         if entry.get("type") not in ("assistant", "user") or not isinstance(message, dict):
@@ -775,9 +812,8 @@ class EventReader(Reader):
                 if ev:
                     ev["final"] = clip(content_text(block.get("content")), 20000)
                     ev["finished"] = stamp
-            text = "" if results else _user_text(entry, content)
-            if text:
-                self.events.append({"type": "user" if self.who == "claude" else "task", "at": stamp, "text": text})
+            if not results and (asked := _asked(entry, self.path, start)):
+                self.events.append({"type": "user" if self.who == "claude" else "task", "at": stamp, **asked})
             return
         for block in content if isinstance(content, list) else []:
             if block.get("type") == "text" and (block.get("text") or "").strip():
@@ -895,11 +931,11 @@ class TranscriptReader(Reader):
             self._places[use_id] = [self._places[use_id][0], start]
 
     def _feed(self, start: int, line: bytes) -> None:
-        passed = _PASSED.search(line) is not None
-        if not passed and _HOOK.search(line, 0, 1000):
+        passed, queued = _PASSED.search(line) is not None, _QUEUED.search(line) is not None and b'"type":"queued_command"' in line
+        if not passed and not queued and _HOOK.search(line, 0, 1000):
             self._hook(start, line)
             return
-        if not passed and b'"type":"assistant"' not in line and b'"type":"user"' not in line:
+        if not passed and not queued and b'"type":"assistant"' not in line and b'"type":"user"' not in line:
             return
         # 成功的工具结果只需要知道是哪一次调用，不必解析整段输出
         if not passed and b'"is_error":true' not in line and b'"type":"tool_result"' in line and (ids := _RESULT_OF.findall(line)):
@@ -913,6 +949,10 @@ class TranscriptReader(Reader):
         if passed and (got := _delivered(entry)):
             self.items.append({"type": got[0], "at": entry.get("timestamp"), "from": got[1], "text": got[2]})
             return
+        if queued and entry.get("type") == "attachment":
+            if asked := _asked(entry, self.path, start):
+                self.items.append({"type": "task", "at": entry.get("timestamp"), **asked})
+            return
         message = entry.get("message")
         if entry.get("type") not in ("assistant", "user") or not isinstance(message, dict):
             return
@@ -922,8 +962,8 @@ class TranscriptReader(Reader):
             results = [b for b in blocks if b.get("type") == "tool_result"]
             for block in results:
                 self._done(str(block.get("tool_use_id") or ""), start, not block.get("is_error"))
-            if not results and (text := _user_text(entry, content)):
-                self.items.append({"type": "task", "at": at, "text": text})
+            if not results and (asked := _asked(entry, self.path, start)):
+                self.items.append({"type": "task", "at": at, **asked})
             return
         for block in blocks:
             kind = block.get("type")

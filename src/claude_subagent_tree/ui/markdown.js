@@ -22,7 +22,7 @@ const Markdown = (() => {
       if (m[1]) parent.append(pathNode('code', m[2].trim()));
       else if (m[4] !== undefined) {
         if (/^https?:\/\//i.test(m[4])) parent.append(link(m[3] || m[4], m[4]));
-        else { const a = pathNode('span', '', m[4]); inline(a, m[3] || m[4]); a.querySelectorAll('[data-cand]').forEach(x => delete x.dataset.cand); parent.append(a); }
+        else { const a = pathNode('span', '', m[4]); if (m[0][0] === '!') a.dataset.pic = 1; inline(a, m[3] || m[4]); a.querySelectorAll('[data-cand]').forEach(x => delete x.dataset.cand); parent.append(a); }
       }
       else if (m[5] || m[6]) { const b = el('strong'); inline(b, m[5] || m[6]); parent.append(b); }
       else if (m[7]) { const i = el('em'); inline(i, m[7]); parent.append(i); }

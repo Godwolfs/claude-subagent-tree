@@ -29,6 +29,7 @@ BLOCKED = {".exe", ".com", ".scr", ".pif", ".msi", ".msix", ".appx", ".lnk", ".u
            ".doc", ".xls", ".ppt", ".docm", ".xlsm", ".pptm"}
 IMAGES = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp",
           ".bmp": "image/bmp", ".ico": "image/x-icon"}
+PICTURES = {*IMAGES, ".svg"}  # 可以直接显示在对话里的图片
 SKIP_DIRS = {".git", ".hg", ".svn", "node_modules", ".venv", "venv", "__pycache__", ".pytest_cache", ".ruff_cache", ".mypy_cache",
              ".next", ".cache"}
 PREVIEW_LIMIT = 1_000_000
@@ -216,6 +217,21 @@ def decode(data: bytes) -> str:
             if exc.start >= len(data) - 4:
                 return data[: exc.start].decode(encoding)
     return data.decode("utf-8", "replace")
+
+
+def pictures(paths: list[str]) -> dict[str, int]:
+    """其中能直接显示在对话里的图片，以及它们的修改时间；界面用修改时间判断图片有没有换过。"""
+    out = {}
+    for path in paths:
+        if is_network(path) or not os.path.isabs(path) or os.path.splitext(path)[1].lower() not in PICTURES:
+            continue
+        try:
+            info = os.stat(path)
+        except (OSError, ValueError):
+            continue
+        if stat.S_ISREG(info.st_mode) and 0 < info.st_size <= IMAGE_LIMIT:
+            out[path] = info.st_mtime_ns // 1_000_000
+    return out
 
 
 def preview(path: str) -> dict[str, Any]:

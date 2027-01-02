@@ -150,7 +150,7 @@ function drawPanel() {
   S.tabs.forEach((x, i) => { const n = el('span', 'ptab' + (i === S.tabAt ? ' on' : '')); n.append(btn(base(x.path), () => { S.tabAt = i; drawPanel(); }, '', x.path), iconBtn(I.close, t('close'), () => closeTab(i))); bar.append(n); });
   bar.append(iconBtn(I.barsR, t('panelHide'), hidePanel, 'icon all'));
   if (r.kind === 'image') { const i = el('img'); i.src = r.data; i.alt = r.name; body.append(i); }
-  else if (r.kind === 'markdown') { const m = Markdown.render(r.text); body.append(m); linkPaths(m, dirOf(p)); }
+  else if (r.kind === 'markdown') { const m = Markdown.render(r.text); body.append(m); linkPaths(m, dirOf(p), true); }
   else if (r.kind === 'text' || r.kind === 'error') body.append(el('pre', 'plain', r.text));
   else if (r.kind === 'dir') r.entries.forEach(e => body.append(fileRow({ ...e, exists: true }, true)));
   else body.append(el('div', 'hint', t(r.kind === 'missing' ? 'e_missing' : 'noPreview')));
@@ -169,7 +169,8 @@ async function showPanel() {
   const y = $('pane').querySelector('.pbody').scrollTop; tab.data = data; drawPanel(); $('pane').querySelector('.pbody').scrollTop = y; // 收起期间文件有改动
 }
 // 核实文字里的路径，存在的变成可点击；后面的文件夹图标用来在资源管理器中定位
-async function linkPaths(root, cwd) {
+// only：只显示用图片写法（![]()）引用的图片，不显示只是提到的
+async function linkPaths(root, cwd, only) {
   const nodes = [...root.querySelectorAll('[data-cand]')];
   if (!nodes.length) return;
   const names = [...new Set(nodes.map(n => n.dataset.cand))], found = {}, before = new Map(nodes.map(n => [n, n.dataset.cand])); for (const n of nodes) delete n.dataset.cand;
@@ -181,6 +182,46 @@ async function linkPaths(root, cwd) {
     n.onclick = () => openFile(p); n.onkeydown = e => { if (e.key === 'Enter') openFile(p); };
     n.after(iconBtn(I.folder, t('reveal'), () => reveal(p), 'pathgo'));
   }
+  showPics(nodes.filter(n => n.classList.contains('path') && (n.dataset.pic || !only)).map(n => [n, n.title]));
+}
+// ---------------- 对话里的图片 ----------------
+const PICS = /\.(png|jpe?g|gif|webp|bmp|ico|svg)$/i, words = e => e.shots && e.text === '[Image]' ? t('picture') : e.text;
+// 地址带上修改时间，文件重新生成后才会显示新的
+const picUrl = (p, at) => 'file:///' + p.split(/[\\/]/).map((x, i) => i ? encodeURIComponent(x) : x).join('/') + '?' + at;
+function picNode(src, zoom, tip) {
+  const b = btn('', zoom, 'pic', tip), i = el('img'); i.alt = src ? tip : t('picture'); i.decoding = 'async'; i.loading = 'lazy'; b.append(i);
+  i.onload = () => { if (!/\.svg\?/i.test(i.src)) b.classList.add('ok'); }; // 载入前先按最大高度占位，避免正在看的内容跳动；SVG 可能没有写明大小，一直用这个高度
+  i.onerror = () => b.remove(); if (src) i.src = src; return b;
+}
+// 文字提到的图片直接显示在那一段下面；同一段话里反复提到的只显示一次，超过 8 张的先收起
+async function showPics(list) {
+  list = list.filter(([n, p]) => PICS.test(p) && n.closest('.md:not(.val)')); if (!list.length) return;
+  const at = await call('pictures', [...new Set(list.map(x => x[1]))]);
+  for (const [n, p] of list) {
+    const md = n.closest('.md'), seen = md.pics ||= new Set(), key = p.toLowerCase(); if (!at[p] || seen.has(key)) continue;
+    seen.add(key);
+    let block = n.closest('.tablewrap') || n; while (!block.matches('.tablewrap') && !block.parentNode.matches('.md,li,blockquote')) block = block.parentNode;
+    let row = block.nextElementSibling; if (!row?.classList.contains('pics')) { row = el('div', 'pics'); block.after(row); }
+    const pic = picNode(picUrl(p, at[p]), () => zoomPic(picUrl(p, at[p]), p), base(p)); pic.hidden = seen.size > 8 && !md.allPics; row.append(pic);
+  }
+  for (const md of new Set(list.map(x => x[0].closest('.md')))) {
+    const rest = [...md.querySelectorAll('.pic[hidden]')]; md.querySelector('.picmore')?.remove(); if (!rest.length) continue;
+    const more = btn(t('picsMore', { n: rest.length }), () => { md.allPics = true; rest.forEach(x => { x.hidden = false; }); more.remove(); }, 'toggle picmore'); md.append(more);
+  }
+}
+// 你贴在消息里的图片存在会话记录里，滚动到附近时才读取
+const nearPics = new IntersectionObserver(list => { for (const x of list) if (x.isIntersecting) { nearPics.unobserve(x.target); x.target.fetch(); } }, { rootMargin: '800px' });
+function shotRow(shots) {
+  const row = el('div', 'pics shots');
+  for (const s of shots) { const b = picNode('', () => { if (b.firstChild.src) zoomPic(b.firstChild.src); }, t('zoomTip')); b.fetch = async () => { const src = await call('pasted', ...s); if (src) b.firstChild.src = src; else b.remove(); }; nearPics.observe(b); row.append(b); }
+  return row;
+}
+// 放大查看：先缩放到窗口大小，再点一下按原始大小显示；点图片以外的地方关闭
+function zoomPic(src, p) {
+  const d = $('zoom'), i = el('img'), bar = el('div', 'zbar'); i.src = src; i.alt = p ? base(p) : t('picture'); i.onclick = () => d.classList.toggle('full');
+  bar.append(el('span', 'p', p || '')); if (p) bar.append(actions(p, true, true)); const shut = iconBtn(I.close, t('close'), () => d.close()); shut.autofocus = true; bar.append(shut);
+  const box = el('div', 'zbox'); box.append(i); box.onclick = e => { if (e.target === box) d.close(); }; d.onclose = () => d.replaceChildren();
+  d.classList.remove('full'); d.replaceChildren(bar, box); d.showModal();
 }
 // 提到时还不存在的文件可能后来才写出，鼠标移上去时再查一次
 document.addEventListener('pointerover', e => {
@@ -203,13 +244,14 @@ function fileRow(f, simple) {
 const showBtn = path => { const b = btn('', () => reveal(path), 'showin', path); b.append(icon(I.folder), t('explorer')); return b; };
 // 回复下方的文件卡
 function fileCard(list, title, key) {
-  const card = el('div', 'fcard'), max = 6, head = el('div', 'fhead', title); card.append(head);
+  const thumbs = [], card = el('div', 'fcard'), max = 6, head = el('div', 'fhead', title); card.append(head);
   const rows = list.map(f => {
     const r = btn('', () => f.exists ? openFile(f.path) : reveal(f.path), 'fline' + (f.exists ? '' : ' gone'), f.path);
-    const d = el('span', 'p', f.where ?? dirOf(f.path)); r.append(icon(I.file), el('span', 'nm', f.name), d, el('span', 'tag', f.exists || f.kind === 'delete' ? t('k_' + f.kind) : t('gone')));
+    const d = el('span', 'p', f.where ?? dirOf(f.path)), ic = icon(I.file); if (f.exists && PICS.test(f.path)) thumbs.push([ic, f.path]); r.append(ic, el('span', 'nm', f.name), d, el('span', 'tag', f.exists || f.kind === 'delete' ? t('k_' + f.kind) : t('gone')));
     const w = el('div', 'fwrap'); w.append(r); if (f.exists) w.append(iconBtn(I.out, t('openFile'), () => openApp(f.path))); w.append(f.where === undefined ? iconBtn(I.folder, t('reveal'), () => reveal(f.path)) : showBtn(f.path)); return w;
   });
   const cut = rows.length > max && !S.open.has(key); card.append(...(cut ? rows.slice(0, max) : rows));
+  if (thumbs.length) call('pictures', thumbs.map(x => x[1])).then(at => { for (const [ic, p] of thumbs) if (at[p]) { const i = el('img', 'thumb'); i.alt = ''; i.loading = 'lazy'; i.onerror = () => i.replaceWith(ic); i.src = picUrl(p, at[p]); i.onclick = e => { e.stopPropagation(); zoomPic(i.src, p); }; ic.replaceWith(i); } });
   if (cut) { const m = btn(`+${rows.length - max}`, () => { S.open.add(key); m.replaceWith(...rows.slice(max)); }, 'fmore'); card.append(m); }
   return card;
 }
@@ -549,7 +591,13 @@ function fold(node, key, height) {
   const sync = () => { const o = S.open.has(key); box.classList.toggle('shut', !o); b.textContent = t(o ? 'less' : 'more'); };
   sync(); wrap.append(b);
   // 内容本来就不长时不需要折叠
-  const ro = new ResizeObserver(() => { if (!node.offsetHeight) return; if (node.offsetHeight <= height + 40) { box.classList.remove('shut'); b.hidden = true; } else { b.hidden = false; sync(); } });
+  const ro = new ResizeObserver(() => {
+    if (!node.offsetHeight) return;
+    // 图片不算在折叠高度里：收起时，露出来的部分里的图片完整显示
+    let pics = 0; for (const x of node.querySelectorAll('.pics')) if (x.offsetTop - pics < height) pics += x.offsetHeight + 12;
+    box.style.setProperty('--h', height + pics + 'px');
+    if (node.offsetHeight - pics <= height + 40) { box.classList.remove('shut'); b.hidden = true; } else { b.hidden = false; sync(); }
+  });
   ro.observe(node); return wrap;
 }
 function who(cls, name, ...extra) { const w = el('div', 'who c-' + cls); w.append(el('i', 'dot'), el('b', '', name), ...extra.filter(Boolean)); return w; }
@@ -564,10 +612,10 @@ const power = a => [a?.model && t('modelIs', { m: a.model.replace(/^claude-/, ''
 function entryNode(e, inCol, steps) {
   const n = el('article', 'item ' + e.type); n.dataset.id = e.id; n.dataset.cwd = e.job?.cwd || e.cwd || S.data.info.cwd || '';
   const time = el('time', '', clock(e.at)), bubble = (head, ...body) => { const b = el('div', 'bubble'); b.append(...body); n.classList.add('user'); n.append(head, b); };
-  if (e.type === 'user') bubble(who('user', t('user'), time), fold(Markdown.render(e.text), e.id, 260));
+  if (e.type === 'user') bubble(who('user', t('user'), time), fold(Markdown.render(words(e)), e.id, 260), ...(e.shots ? [shotRow(e.shots)] : []));
   else if (e.type === 'claude_files') n.append(fileCard(e.list, 'Claude · ' + t('madeN', { n: e.list.length }), e.id));
   else if (e.type === 'claude' || e.type === 'subclaude' || e.type === 'task') {
-    n.append(who('claude', e.type === 'claude' ? 'Claude' : `${t('subGeneric')} ${e.title || ''}`, modelName(e.model), time), fold(Markdown.render(e.text), e.id, inCol ? 320 : 460));
+    n.append(who('claude', e.type === 'claude' ? 'Claude' : `${t('subGeneric')} ${e.title || ''}`, modelName(e.model), time), fold(Markdown.render(words(e)), e.id, inCol ? 320 : 460), ...(e.shots ? [shotRow(e.shots)] : []));
   } else if (e.type === 'subagent') {
     const card = el('div', 'card');
     card.append(fold(Markdown.render(e.text), e.id, 90));
@@ -948,7 +996,7 @@ function drawTrace(box, goal) {
     const child = it.type === 'tool' && S.team.find(x => x.id === it.agent), only = child && S.show === 'split' && reports.get(it.agent)?.length === 1 && reports.get(it.agent)[0];
     out.push(keepNode(`g:${agent}:=${it.id}`, JSON.stringify([it, only, above, a.title, titles.get(it.agent), child?.level, power(child)]), () => {
     const n = el('article', 'item'), time = el('time', '', clock(it.at)); n.dataset.cwd = it.cwd || r.cwd || ''; n.dataset.id = it.id;
-    if (it.type === 'task') { const b = el('div', 'bubble'); b.append(main ? fold(Markdown.render(it.text), key, 320) : Markdown.render(it.text)); n.classList.add('user'); n.append(who('user', main ? t('user') : `${above} → ${a.title}`, time), b, copyRow(it.text)); }
+    if (it.type === 'task') { const b = el('div', 'bubble'); b.append(main ? fold(Markdown.render(words(it)), key, 320) : Markdown.render(words(it)), ...(it.shots ? [shotRow(it.shots)] : [])); n.classList.add('user'); n.append(who('user', main ? t('user') : `${above} → ${a.title}`, time), b, copyRow(it.text)); }
     else if (it.type === 'note' && (!it.agent || it.agent === a.parent)) { const b = el('div', 'bubble'); b.append(Markdown.render(it.text)); n.classList.add('user'); n.append(who('user', `${above} → ${a.title}`, tag(t('followup')), time), b, copyRow(it.text)); }
     else if (['followup', 'report', 'note'].includes(it.type)) n.append(...passedNodes(it, main ? 'Claude' : a.title, titles.get(it.agent) || it.agent, key, time));
     else if (it.type === 'handback') { const c = el('div', 'card'); c.append(Markdown.render(it.text)); n.append(who('claude', `${a.title} → ${above}`, tag(t('handed')), time), c, copyRow(it.text)); }
@@ -1117,7 +1165,7 @@ function reached(nodes, line) {
 }
 function drawGuide() {
   const talk = S.data && (S.tab === 'chat' || S.tab === 'agents' && S.agent), by = new Map(SHOWN.map(n => [n.dataset.id, n]));
-  G.asks = talk ? asked().filter(e => by.has(e.id)).map(e => ({ text: e.text, node: by.get(e.id) })) : []; $('asks').hidden = G.asks.length < 2;
+  G.asks = talk ? asked().filter(e => by.has(e.id)).map(e => ({ text: words(e), node: by.get(e.id) })) : []; $('asks').hidden = G.asks.length < 2;
   G.items = talk ? SHOWN.filter(n => !n.matches('.bar,.round,.none')) : []; $('map').hidden = G.items.length < 4; $('main').classList.toggle('mapped', !$('map').hidden);
   if (!G.items.includes(G.over)) hidePeek();
   drawMap(); drawNow();
@@ -1206,7 +1254,7 @@ function drawToc() { // 打开之前填好内容
       box.hidePopover(); if (S.tab === 'chat' && !nodes.has(e.id)) { S.only = ''; S.brief = false; await drawBody({ all: true }); } // 被筛掉了
       jump(e.id);
     }, 'tocrow' + (e === now ? ' on' : ''), e.text.slice(0, 600));
-    b.append(el('span', 'name', e.text.trim().slice(0, 160).split('\n')[0]), el('time', '', clock(e.at))); return b;
+    b.append(el('span', 'name', words(e).trim().slice(0, 160).split('\n')[0]), el('time', '', clock(e.at))); return b;
   }));
 }
 

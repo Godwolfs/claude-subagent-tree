@@ -135,6 +135,7 @@ const TEXT = {
   e_failed: ['系统无法打开这个文件', 'Windows could not open this file'],
   e_parent: ['文件已不存在，已打开它原来的上级目录', 'The file is gone; opened its parent folder'],
   truncated: ['文件较大，只显示开头部分', 'Large file; only the beginning is shown'],
+  picture: ['[图片]', '[Image]'], zoomTip: ['点击放大', 'Click to enlarge'], picsMore: ['显示其余 {n} 张图片', 'Show {n} more images'],
   noPreview: ['这种文件不能预览', 'No preview for this kind of file'],
   toTop: ['回到顶部', 'Back to top'], bottom: ['回到底部', 'Jump to latest'], error: ['出错了：', 'Something went wrong: '],
   noneIn: ['本轮没有相关发言', 'Nothing in this round'], tokens: ['{i} 输入 / {o} 输出 tokens', '{i} in / {o} out tokens'],
